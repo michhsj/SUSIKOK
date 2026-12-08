@@ -9,7 +9,6 @@ import {
 } from "react";
 import AdmissionDetailContent from "./admissions/detail/AdmissionDetailContent";
 import type { DetailItem } from "./admissions/detail/admission-detail-types";
-import StrategyPrintButton from "./StrategyPrintButton";
 
 type SavedStrategyListItem = {
   id: string;
@@ -30,6 +29,24 @@ type GetSavedAdmissionsResponse = {
     totalCount: number;
   };
 };
+
+async function requestSavedStrategies(
+  signal?: AbortSignal,
+): Promise<SavedStrategyListItem[]> {
+  const response = await fetch("/api/student/admissions/save", {
+    method: "GET",
+    cache: "no-store",
+    signal,
+  });
+
+  const data = (await response.json()) as GetSavedAdmissionsResponse;
+
+  if (!response.ok || !data.success) {
+    throw new Error(data.message ?? "저장 전략 목록을 불러오지 못했습니다.");
+  }
+
+  return data.items ?? [];
+}
 
 type DeleteSavedAdmissionResponse = {
   success: boolean;
@@ -412,7 +429,7 @@ function DropIndicator({ position }: { position: DropPosition }) {
     >
       <div className="relative h-0">
         <div className="absolute left-0 top-1/2 h-3 w-3 -translate-y-1/2 rounded-full bg-blue-600 shadow-sm" />
-        <div className="ml-4 h-[3px] rounded-full bg-blue-600 shadow-[0_0_0_2px_rgba(191,219,254,0.9)]" />
+        <div className="ml-4 h-0.75 rounded-full bg-blue-600 shadow-[0_0_0_2px_rgba(191,219,254,0.9)]" />
       </div>
     </div>
   );
@@ -555,18 +572,8 @@ export default function StrategyPageClient() {
       setErrorMessage("");
 
       try {
-        const response = await fetch("/api/student/admissions/save", {
-          method: "GET",
-          cache: "no-store",
-        });
-
-        const data = (await response.json()) as GetSavedAdmissionsResponse;
-
-        if (!response.ok || !data.success) {
-          throw new Error(data.message ?? "저장 전략 목록을 불러오지 못했습니다.");
-        }
-
-        setItems(data.items ?? []);
+        const savedItems = await requestSavedStrategies();
+        setItems(savedItems);
         setUsePlaceholder(false);
       } catch (error) {
         const message =
@@ -590,8 +597,36 @@ export default function StrategyPageClient() {
   );
 
   useEffect(() => {
-    void fetchSavedStrategies();
-  }, [fetchSavedStrategies]);
+    // 최초 loading/error 상태는 useState의 초기값을 사용합니다.
+    // Effect에서는 요청만 시작하고, 네트워크 응답 콜백에서 상태를 갱신합니다.
+    const controller = new AbortController();
+    let active = true;
+
+    void requestSavedStrategies(controller.signal)
+      .then((savedItems) => {
+        if (!active) return;
+        setItems(savedItems);
+        setUsePlaceholder(false);
+      })
+      .catch((error: unknown) => {
+        if (!active || controller.signal.aborted) return;
+        setErrorMessage(
+          error instanceof Error
+            ? error.message
+            : "저장 전략 목록을 불러오지 못했습니다.",
+        );
+        setItems(PLACEHOLDER_ITEMS);
+        setUsePlaceholder(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, []);
 
   const handleDelete = useCallback(
     async (admissionResultId: string) => {
@@ -750,73 +785,6 @@ export default function StrategyPageClient() {
 
   return (
     <div className="strategy-print-root space-y-4">
-      <style
-        dangerouslySetInnerHTML={{
-          __html: `
-            @page {
-              size: A4 portrait;
-              margin: 8mm;
-            }
-
-            @media print {
-              html,
-              body {
-                background: #ffffff !important;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-              }
-
-              .strategy-print-hide,
-              .strategy-print-drop-indicator {
-                display: none !important;
-              }
-
-              .strategy-print-root {
-                width: auto !important;
-                max-width: none !important;
-                margin: 0 !important;
-                padding: 0 !important;
-              }
-
-              .strategy-print-card-list {
-                padding: 0 !important;
-                gap: 0 !important;
-              }
-
-              .strategy-print-card {
-                height: 88mm !important;
-                margin: 0 0 3mm 0 !important;
-                overflow: hidden !important;
-                break-inside: avoid !important;
-                page-break-inside: avoid !important;
-                box-shadow: none !important;
-              }
-
-              .strategy-print-card:nth-of-type(3n + 2) {
-                break-after: page;
-                page-break-after: always;
-                margin-bottom: 0 !important;
-              }
-
-              .strategy-print-card:last-of-type {
-                break-after: auto !important;
-                page-break-after: auto !important;
-              }
-
-              .strategy-print-card-inner {
-                transform: scale(0.61);
-                transform-origin: top left;
-                width: calc(100% / 0.61) !important;
-              }
-
-              .strategy-print-card-body {
-                padding: 12px !important;
-              }
-            }
-          `,
-        }}
-      />
-
       {errorMessage ? (
         <section className="strategy-print-hide rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           <div className="font-semibold">처리 안내</div>
@@ -851,8 +819,6 @@ export default function StrategyPageClient() {
               <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-600">
                 핸들 드래그 정렬
               </span>
-
-              <StrategyPrintButton />
 
               <button
                 type="button"

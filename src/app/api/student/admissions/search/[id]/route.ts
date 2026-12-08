@@ -3,12 +3,15 @@ import {
   EntitlementFeatureCode,
   EntitlementStatus,
   Prisma,
+  SupportLevel,
   UniversityConversionRuleStatus,
 } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth/getCurrentUser";
 import { getSupportLevelLabel } from "@/lib/student/support-level";
 import { calculateUniversityConversionSummaryFromTestSet } from "@/lib/university-conversion/calculate-rule-summary";
+
+const UNIVERSITY_CONVERSION_ANALYSIS_CACHE_VERSION = "FINAL_SCORE_V13";
 
 type SummaryField = { label: string; value: string };
 
@@ -35,6 +38,8 @@ type ComprehensiveCompetencyChartItem = {
   description: string;
   universityRatioPercent: number;
   questionCount: number;
+  userRawScore: number | null;
+  userConvertedScore: number | null;
   userScore: number | null;
   userMaxScore: number | null;
   userPercent: number | null;
@@ -46,6 +51,10 @@ type ComprehensiveCompetencyChartBlock = {
   subtitle: string;
   locked: boolean;
   items: ComprehensiveCompetencyChartItem[];
+  totalScore: number | null;
+  totalMaxScore: number | null;
+  labels: string[];
+  series: ChartSeries[];
 };
 
 type DetailItem = {
@@ -188,13 +197,11 @@ type StudentGradeRow = {
 type UniversityComprehensiveRatioFindManyArgs = {
   where: {
     isActive: boolean;
+    admissionYear?: number;
     region?: string;
     universityName?: string;
     admissionType?: string;
     admissionName?: string;
-    track?: string;
-    collegeName?: string;
-    recruitmentUnit?: string;
   };
   select: {
     id: true;
@@ -231,37 +238,37 @@ type StudentAttendanceRow = {
   updatedAt: Date;
 };
 
-type StudentAdmissionAnalysisSnapshot = {
-  convertedScore: number | null;
-  supportLevel: Parameters<typeof getSupportLevelLabel>[0] | null;
-  calculatedAt: Date | null;
-  calculationMemo: string | null;
-  hakjongSubmissionId?: string | null;
-  comprehensiveRatioId?: string | null;
-  academicCompetencyScore?: number | null;
-  careerCompetencyScore?: number | null;
-  communityCompetencyScore?: number | null;
-  academicCompetencyRatio?: number | null;
-  careerCompetencyRatio?: number | null;
-  communityCompetencyRatio?: number | null;
-  academicWeightedScore?: number | null;
-  careerWeightedScore?: number | null;
-  communityWeightedScore?: number | null;
-  comprehensiveTotalScore?: number | null;
-};
-
-type ComprehensiveRatioLike = {
-  academicCompetencyRatio: number | null | undefined;
-  careerCompetencyRatio: number | null | undefined;
-  communityCompetencyRatio: number | null | undefined;
-};
-
 type CalculateUniversityConversionInput = Parameters<
   typeof calculateUniversityConversionSummaryFromTestSet
 >[0];
 
 type CalculateUniversityConversionPayload =
   CalculateUniversityConversionInput["payload"];
+
+type ScoreTableBindingPayload = NonNullable<
+  CalculateUniversityConversionPayload["scoreTableBinding"]
+>;
+type ScoreTableRowPayload = NonNullable<
+  CalculateUniversityConversionPayload["scoreTableRows"]
+>[number];
+
+type ScoreTableRowRecord = {
+  minScore?: string | number | null;
+  maxScore?: string | number | null;
+  finalGrade?: string | number | null;
+  score1000?: string | number | null;
+  score700?: string | number | null;
+  score400?: string | number | null;
+  score200?: string | number | null;
+  score150?: string | number | null;
+  sortOrder?: string | number | null;
+};
+
+type HydratedCalculateUniversityConversionPayload =
+  CalculateUniversityConversionPayload & {
+    scoreTableBinding: ScoreTableBindingPayload;
+    scoreTableRows: ScoreTableRowPayload[];
+  };
 
 const RULE_SPECIFICITY_PRIORITY_KEYS = [
   "recruitmentUnit",
@@ -328,7 +335,7 @@ function normalizeComprehensiveRatioValue(value: number | null | undefined): num
 }
 
 function buildNormalizedComprehensiveRatioSet(
-  ratio: ComprehensiveRatioLike | null,
+  ratio: ComprehensiveRatioCandidate | null,
 ): {
   academic: number;
   career: number;
@@ -403,8 +410,8 @@ function rebalanceWeightedPercentItems<T extends { weightedPercent: number | nul
       return item;
     }
 
-    const currentPosition = weightedIndexes.findIndex((entry) => entry.index === index);
-    const isLastWeighted = currentPosition === weightedIndexes.length - 1;
+    const currentPosition = weightedIndexes.findIndex((entry) => entry.index == index);
+    const isLastWeighted = currentPosition == weightedIndexes.length - 1;
 
     const nextValue = isLastWeighted
       ? Number(Math.max(0, 100 - accumulated).toFixed(2))
@@ -427,50 +434,36 @@ function matchesComprehensiveAdmissionContext(
 ): boolean {
   const candidateAdmissionTypeText = normalizeCompareText(candidateAdmissionType);
   const targetAdmissionTypeText = normalizeCompareText(targetAdmissionType);
-  const candidateAdmissionNameText = normalizeCompareText(candidateAdmissionName);
-  const targetAdmissionNameText = normalizeCompareText(targetAdmissionName);
 
-  if (!candidateAdmissionTypeText || !targetAdmissionTypeText) {
+  if (!candidateAdmissionTypeText) {
+    return true;
+  }
+
+  if (candidateAdmissionTypeText === targetAdmissionTypeText) {
+    return true;
+  }
+
+  const candidateIsComprehensive = isComprehensiveAdmission(
+    candidateAdmissionType,
+    candidateAdmissionName,
+  );
+  const targetIsComprehensive = isComprehensiveAdmission(
+    targetAdmissionType,
+    targetAdmissionName,
+  );
+
+  if (!candidateIsComprehensive || !targetIsComprehensive) {
     return false;
   }
 
-  const hasExactAdmissionTypeMatch =
-    candidateAdmissionTypeText === targetAdmissionTypeText;
-
-  if (!hasExactAdmissionTypeMatch) {
-    const candidateMerged = `${candidateAdmissionTypeText}${candidateAdmissionNameText}`;
-    const targetMerged = `${targetAdmissionTypeText}${targetAdmissionNameText}`;
-    const bothComprehensive =
-      isComprehensiveAdmission(candidateAdmissionType, candidateAdmissionName) &&
-      isComprehensiveAdmission(targetAdmissionType, targetAdmissionName);
-
-    const hasCompatibleComprehensiveText =
-      bothComprehensive &&
-      (
-        candidateAdmissionTypeText.includes(targetAdmissionTypeText) ||
-        targetAdmissionTypeText.includes(candidateAdmissionTypeText) ||
-        candidateMerged.includes(targetAdmissionTypeText) ||
-        targetMerged.includes(candidateAdmissionTypeText)
-      );
-
-    if (!hasCompatibleComprehensiveText) {
-      return false;
-    }
-  }
+  const candidateAdmissionNameText = normalizeCompareText(candidateAdmissionName);
+  const targetAdmissionNameText = normalizeCompareText(targetAdmissionName);
 
   if (!candidateAdmissionNameText) {
     return true;
   }
 
-  if (!targetAdmissionNameText) {
-    return false;
-  }
-
-  return (
-    candidateAdmissionNameText === targetAdmissionNameText ||
-    candidateAdmissionNameText.includes(targetAdmissionNameText) ||
-    targetAdmissionNameText.includes(candidateAdmissionNameText)
-  );
+  return candidateAdmissionNameText === targetAdmissionNameText;
 }
 
 function extractCalculatedScore(summary: unknown): number | null {
@@ -513,8 +506,15 @@ function buildSummaryFields(row: {
   interviewOrEssayDate: string | null;
   finalAnnouncement: string | null;
   admissionSpecialNotes: string | null;
+  comprehensiveTotalScoreDisplay?: string;
 }): SummaryField[] {
-  return [
+  const fields: SummaryField[] = [];
+
+  if (row.comprehensiveTotalScoreDisplay !== undefined) {
+    fields.push({ label: "총점", value: row.comprehensiveTotalScoreDisplay });
+  }
+
+  fields.push(
     { label: "전형방법", value: toDisplayText(row.admissionMethod) },
     { label: "학생부반영", value: toDisplayText(row.studentRecordReflection) },
     { label: "최저학력기준", value: toDisplayText(row.minimumAcademicRequirement) },
@@ -523,7 +523,9 @@ function buildSummaryFields(row: {
     { label: "논술/면접", value: toDisplayText(row.interviewOrEssayDate) },
     { label: "최종합격", value: toDisplayText(row.finalAnnouncement) },
     { label: "전형특기사항", value: toDisplayText(row.admissionSpecialNotes) },
-  ];
+  );
+
+  return fields;
 }
 
 function buildYearTableRows(row: {
@@ -664,6 +666,95 @@ function normalizeCompareText(value: unknown): string {
   return toStringValue(value).replace(/\s+/g, "").toLowerCase();
 }
 
+const REGION_ALIAS_GROUPS = [
+  { canonical: "강원제주", members: ["강원", "제주"] },
+  { canonical: "광주전남", members: ["광주", "전남"] },
+  { canonical: "대구경북", members: ["대구", "경북"] },
+  { canonical: "부산울산경남", members: ["부산", "울산", "경남"] },
+  { canonical: "대전세종충남", members: ["대전", "세종", "충남"] },
+  { canonical: "인천경기", members: ["인천", "경기"] },
+] as const;
+
+function getRegionAliasGroup(value: unknown) {
+  const normalized = normalizeCompareText(value);
+  if (!normalized) return null;
+
+  for (const group of REGION_ALIAS_GROUPS) {
+    const canonical = normalizeCompareText(group.canonical);
+    const members = group.members.map((member) => normalizeCompareText(member));
+
+    if (normalized === canonical || members.includes(normalized)) {
+      return {
+        canonical,
+        canonicalLabel: group.canonical,
+        members,
+        memberLabels: group.members,
+      };
+    }
+  }
+
+  return null;
+}
+
+function matchesRegionWithAlias(a: unknown, b: unknown): boolean {
+  const normalizedA = normalizeCompareText(a);
+  const normalizedB = normalizeCompareText(b);
+
+  if (!normalizedA || !normalizedB) {
+    return normalizedA === normalizedB;
+  }
+
+  if (normalizedA === normalizedB) {
+    return true;
+  }
+
+  const groupA = getRegionAliasGroup(a);
+  const groupB = getRegionAliasGroup(b);
+
+  if (!groupA || !groupB) {
+    return false;
+  }
+
+  if (groupA.canonical !== groupB.canonical) {
+    return false;
+  }
+
+  const aIsCanonical = normalizedA === groupA.canonical;
+  const bIsCanonical = normalizedB === groupB.canonical;
+
+  if (aIsCanonical || bIsCanonical) {
+    return true;
+  }
+
+  return false;
+}
+
+function describeRegionAliasMismatch(a: unknown, b: unknown): string | null {
+  const normalizedA = normalizeCompareText(a);
+  const normalizedB = normalizeCompareText(b);
+
+  if (matchesRegionWithAlias(a, b)) {
+    return null;
+  }
+
+  const groupA = getRegionAliasGroup(a);
+  const groupB = getRegionAliasGroup(b);
+
+  if (groupA && groupB && groupA.canonical !== groupB.canonical) {
+    return `region mismatch: ratio=${toStringValue(a)} / target=${toStringValue(b)} (alias canonical: ${groupA.canonicalLabel} vs ${groupB.canonicalLabel})`;
+  }
+
+  if (groupA && !groupB) {
+    return `region mismatch: ratio=${toStringValue(a)} / target=${toStringValue(b)} (ratio alias canonical: ${groupA.canonicalLabel})`;
+  }
+
+  if (!groupA && groupB) {
+    return `region mismatch: ratio=${toStringValue(a)} / target=${toStringValue(b)} (target alias canonical: ${groupB.canonicalLabel})`;
+  }
+
+  return `region mismatch: ratio=${toStringValue(a)} / target=${toStringValue(b)}`;
+}
+
 function isComprehensiveAdmission(
   admissionType: string | null | undefined,
   admissionName: string | null | undefined,
@@ -676,8 +767,85 @@ function isComprehensiveAdmission(
   return merged.includes("종합") || merged.includes("학종");
 }
 
+function isSchoolRecordAdmission(
+  admissionType: string | null | undefined,
+  admissionName: string | null | undefined,
+): boolean {
+  const merged = `${toStringValue(admissionType)} ${toStringValue(admissionName)}`.replace(
+    /\s+/g,
+    "",
+  );
+
+  return merged.includes("교과");
+}
+
+function isEssayAdmission(
+  admissionType: string | null | undefined,
+  admissionName: string | null | undefined,
+): boolean {
+  const merged = `${toStringValue(admissionType)} ${toStringValue(admissionName)}`.replace(
+    /\s+/g,
+    "",
+  );
+
+  return merged.includes("논술");
+}
+
+function matchesRuleAdmissionContext(
+  candidateAdmissionType: string | null | undefined,
+  candidateAdmissionName: string | null | undefined,
+  targetAdmissionType: string | null | undefined,
+  targetAdmissionName: string | null | undefined,
+): boolean {
+  const candidateAdmissionTypeText = normalizeCompareText(candidateAdmissionType);
+  const targetAdmissionTypeText = normalizeCompareText(targetAdmissionType);
+
+  if (!candidateAdmissionTypeText) {
+    return true;
+  }
+
+  if (candidateAdmissionTypeText === targetAdmissionTypeText) {
+    return true;
+  }
+
+  const candidateIsComprehensive = isComprehensiveAdmission(
+    candidateAdmissionType,
+    candidateAdmissionName,
+  );
+  const targetIsComprehensive = isComprehensiveAdmission(
+    targetAdmissionType,
+    targetAdmissionName,
+  );
+
+  if (candidateIsComprehensive && targetIsComprehensive) {
+    const candidateAdmissionNameText = normalizeCompareText(candidateAdmissionName);
+    const targetAdmissionNameText = normalizeCompareText(targetAdmissionName);
+
+    if (!candidateAdmissionNameText) {
+      return true;
+    }
+
+    return candidateAdmissionNameText === targetAdmissionNameText;
+  }
+
+  const candidateIsSchoolRecord = isSchoolRecordAdmission(
+    candidateAdmissionType,
+    candidateAdmissionName,
+  );
+  const targetIsSchoolRecord = isSchoolRecordAdmission(
+    targetAdmissionType,
+    targetAdmissionName,
+  );
+
+  if (candidateIsSchoolRecord && targetIsSchoolRecord) {
+    return true;
+  }
+
+  return false;
+}
+
 function matchesRuleToTarget(rule: RuleCandidate, target: RuleTargetScope): boolean {
-  if (normalizeCompareText(rule.region) !== normalizeCompareText(target.region)) {
+  if (!matchesRegionWithAlias(rule.region, target.region)) {
     return false;
   }
 
@@ -689,8 +857,12 @@ function matchesRuleToTarget(rule: RuleCandidate, target: RuleTargetScope): bool
   }
 
   if (
-    normalizeCompareText(rule.admissionType) !==
-    normalizeCompareText(target.admissionType)
+    !matchesRuleAdmissionContext(
+      rule.admissionType,
+      rule.admissionName,
+      target.admissionType,
+      target.admissionName,
+    )
   ) {
     return false;
   }
@@ -706,7 +878,7 @@ function matchesRuleToTarget(rule: RuleCandidate, target: RuleTargetScope): bool
     const ruleValue = normalizeCompareText(rule[key]);
     const targetValue = normalizeCompareText(target[key]);
 
-    if (ruleValue && ruleValue !== targetValue) {
+    if (ruleValue && targetValue && ruleValue !== targetValue) {
       return false;
     }
   }
@@ -736,31 +908,11 @@ function compareRulesBySpecificity(a: RuleCandidate, b: RuleCandidate): number {
   return b.version - a.version;
 }
 
-const COMPREHENSIVE_RATIO_OPTIONAL_KEYS = [
-  "track",
-  "collegeName",
-  "recruitmentUnit",
-] as const;
-
-type ComprehensiveRatioOptionalKey =
-  (typeof COMPREHENSIVE_RATIO_OPTIONAL_KEYS)[number];
-
 function matchesComprehensiveRatioToTarget(
   ratio: ComprehensiveRatioCandidate,
   target: ComprehensiveRatioTargetScope,
-  options?: {
-    relaxRegion?: boolean;
-    optionalKeys?: readonly ComprehensiveRatioOptionalKey[];
-  },
 ): boolean {
-  const relaxRegion = options?.relaxRegion ?? false;
-  const optionalKeys =
-    options?.optionalKeys ?? COMPREHENSIVE_RATIO_OPTIONAL_KEYS;
-
-  if (
-    !relaxRegion &&
-    normalizeCompareText(ratio.region) !== normalizeCompareText(target.region)
-  ) {
+  if (!matchesRegionWithAlias(ratio.region, target.region)) {
     return false;
   }
 
@@ -782,11 +934,17 @@ function matchesComprehensiveRatioToTarget(
     return false;
   }
 
-  for (const key of optionalKeys) {
+  const effectiveScope = getComprehensiveRatioEffectiveScope(ratio);
+
+  for (const key of COMPREHENSIVE_RATIO_OPTIONAL_SCOPE_KEYS) {
+    if (!effectiveScope[key]) {
+      continue;
+    }
+
     const ratioValue = normalizeCompareText(ratio[key]);
     const targetValue = normalizeCompareText(target[key]);
 
-    if (ratioValue && targetValue && ratioValue !== targetValue) {
+    if (ratioValue && ratioValue !== targetValue) {
       return false;
     }
   }
@@ -794,46 +952,21 @@ function matchesComprehensiveRatioToTarget(
   return true;
 }
 
-function compareComprehensiveRatiosForTarget(
-  a: ComprehensiveRatioCandidate,
-  b: ComprehensiveRatioCandidate,
-  target: ComprehensiveRatioTargetScope,
-): number {
-  const targetRegion = normalizeCompareText(target.region);
-  const targetAdmissionName = normalizeCompareText(target.admissionName);
-
-  const regionMatchA = normalizeCompareText(a.region) === targetRegion ? 1 : 0;
-  const regionMatchB = normalizeCompareText(b.region) === targetRegion ? 1 : 0;
-
-  if (regionMatchA !== regionMatchB) {
-    return regionMatchB - regionMatchA;
-  }
-
-  const admissionNameExactA =
-    targetAdmissionName && normalizeCompareText(a.admissionName) === targetAdmissionName
-      ? 1
-      : 0;
-  const admissionNameExactB =
-    targetAdmissionName && normalizeCompareText(b.admissionName) === targetAdmissionName
-      ? 1
-      : 0;
-
-  if (admissionNameExactA !== admissionNameExactB) {
-    return admissionNameExactB - admissionNameExactA;
-  }
-
-  return compareComprehensiveRatiosBySpecificity(a, b, target);
-}
-
 function getComprehensiveRatioSpecificityTuple(
   ratio: ComprehensiveRatioCandidate,
   target: ComprehensiveRatioTargetScope,
 ): number[] {
+  const effectiveScope = getComprehensiveRatioEffectiveScope(ratio);
+
   return COMPREHENSIVE_RATIO_SPECIFICITY_PRIORITY_KEYS.map((key) => {
+    if (!effectiveScope[key]) {
+      return 0;
+    }
+
     const ratioValue = normalizeCompareText(ratio[key]);
     const targetValue = normalizeCompareText(target[key]);
 
-    return ratioValue && ratioValue === targetValue ? 1 : 0;
+    return ratioValue && targetValue && ratioValue === targetValue ? 1 : 0;
   });
 }
 
@@ -851,175 +984,222 @@ function compareComprehensiveRatiosBySpecificity(
     }
   }
 
-  const specifiedCountA = [
-    toStringValue(a.recruitmentUnit),
-    toStringValue(a.collegeName),
-    toStringValue(a.admissionName),
-    toStringValue(a.track),
-  ].filter(Boolean).length;
+  const scopeA = getComprehensiveRatioEffectiveScope(a);
+  const scopeB = getComprehensiveRatioEffectiveScope(b);
 
-  const specifiedCountB = [
-    toStringValue(b.recruitmentUnit),
-    toStringValue(b.collegeName),
-    toStringValue(b.admissionName),
-    toStringValue(b.track),
-  ].filter(Boolean).length;
+  const specifiedCountA = COMPREHENSIVE_RATIO_OPTIONAL_SCOPE_KEYS.filter(
+    (key) => scopeA[key],
+  ).length;
+
+  const specifiedCountB = COMPREHENSIVE_RATIO_OPTIONAL_SCOPE_KEYS.filter(
+    (key) => scopeB[key],
+  ).length;
 
   if (specifiedCountA !== specifiedCountB) {
     return specifiedCountB - specifiedCountA;
   }
 
+  const admissionYearDiff = b.admissionYear - a.admissionYear;
+  if (admissionYearDiff !== 0) return admissionYearDiff;
+
   return b.updatedAt.getTime() - a.updatedAt.getTime();
+}
+
+const COMPREHENSIVE_RATIO_DEBUG_LIMIT = 20;
+const COMPREHENSIVE_RATIO_OPTIONAL_SCOPE_KEYS: Array<
+  keyof Pick<
+    ComprehensiveRatioTargetScope,
+    "admissionName" | "track" | "collegeName" | "recruitmentUnit"
+  >
+> = ["admissionName", "track", "collegeName", "recruitmentUnit"];
+
+function getComprehensiveRatioEffectiveScope(
+  ratio: ComprehensiveRatioCandidate,
+): {
+  admissionName: boolean;
+  track: boolean;
+  collegeName: boolean;
+  recruitmentUnit: boolean;
+} {
+  const effective = {
+    admissionName: false,
+    track: false,
+    collegeName: false,
+    recruitmentUnit: false,
+  };
+
+  let scopeClosed = false;
+
+  for (const key of COMPREHENSIVE_RATIO_OPTIONAL_SCOPE_KEYS) {
+    if (scopeClosed) {
+      effective[key] = false;
+      continue;
+    }
+
+    const value = normalizeCompareText(ratio[key]);
+    if (!value) {
+      scopeClosed = true;
+      effective[key] = false;
+      continue;
+    }
+
+    effective[key] = true;
+  }
+
+  return effective;
+}
+
+function getNormalizedComprehensiveRatioTargetForDebug(target: ComprehensiveRatioTargetScope) {
+  return {
+    region: normalizeCompareText(target.region),
+    regionAliasCanonical: getRegionAliasGroup(target.region)?.canonicalLabel ?? null,
+    universityName: normalizeCompareText(target.universityName),
+    admissionType: normalizeCompareText(target.admissionType),
+    admissionName: normalizeCompareText(target.admissionName),
+    track: normalizeCompareText(target.track),
+    collegeName: normalizeCompareText(target.collegeName),
+    recruitmentUnit: normalizeCompareText(target.recruitmentUnit),
+  };
+}
+
+function getNormalizedComprehensiveRatioCandidateForDebug(ratio: ComprehensiveRatioCandidate) {
+  return {
+    region: normalizeCompareText(ratio.region),
+    regionAliasCanonical: getRegionAliasGroup(ratio.region)?.canonicalLabel ?? null,
+    universityName: normalizeCompareText(ratio.universityName),
+    admissionType: normalizeCompareText(ratio.admissionType),
+    admissionName: normalizeCompareText(ratio.admissionName),
+    track: normalizeCompareText(ratio.track),
+    collegeName: normalizeCompareText(ratio.collegeName),
+    recruitmentUnit: normalizeCompareText(ratio.recruitmentUnit),
+  };
+}
+
+function explainComprehensiveAdmissionContextMismatch(
+  ratio: ComprehensiveRatioCandidate,
+  target: ComprehensiveRatioTargetScope,
+): string | null {
+  const ratioAdmissionType = normalizeCompareText(ratio.admissionType);
+  const targetAdmissionType = normalizeCompareText(target.admissionType);
+  const ratioAdmissionName = normalizeCompareText(ratio.admissionName);
+  const targetAdmissionName = normalizeCompareText(target.admissionName);
+
+  if (!ratioAdmissionType) {
+    return null;
+  }
+
+  if (ratioAdmissionType == targetAdmissionType) {
+    return null;
+  }
+
+  const ratioIsComprehensive = isComprehensiveAdmission(
+    ratio.admissionType,
+    ratio.admissionName,
+  );
+  const targetIsComprehensive = isComprehensiveAdmission(
+    target.admissionType,
+    target.admissionName,
+  );
+
+  if (!ratioIsComprehensive || !targetIsComprehensive) {
+    return `admissionType mismatch: ratio=${ratio.admissionType ?? ""} / target=${target.admissionType ?? ""}`;
+  }
+
+  if (!ratioAdmissionName) {
+    return null;
+  }
+
+  if (ratioAdmissionName !== targetAdmissionName) {
+    return `admissionName mismatch in comprehensive context: ratio=${ratio.admissionName ?? ""} / target=${target.admissionName ?? ""}`;
+  }
+
+  return null;
+}
+
+function getComprehensiveRatioMismatchReasons(
+  ratio: ComprehensiveRatioCandidate,
+  target: ComprehensiveRatioTargetScope,
+): string[] {
+  const reasons: string[] = [];
+  const effectiveScope = getComprehensiveRatioEffectiveScope(ratio);
+
+  const regionMismatchReason = describeRegionAliasMismatch(ratio.region, target.region);
+  if (regionMismatchReason) {
+    reasons.push(regionMismatchReason);
+  }
+
+  if (
+    normalizeCompareText(ratio.universityName) !==
+    normalizeCompareText(target.universityName)
+  ) {
+    reasons.push(
+      `universityName mismatch: ratio=${ratio.universityName ?? ""} / target=${target.universityName ?? ""}`,
+    );
+  }
+
+  const admissionContextReason = explainComprehensiveAdmissionContextMismatch(ratio, target);
+  if (admissionContextReason) {
+    reasons.push(admissionContextReason);
+  }
+
+  for (const key of COMPREHENSIVE_RATIO_OPTIONAL_SCOPE_KEYS) {
+    if (!effectiveScope[key]) {
+      if (normalizeCompareText(ratio[key])) {
+        reasons.push(
+          `${key} ignored_by_scope_cutoff: ratio=${toStringValue(ratio[key])}`,
+        );
+      }
+      continue;
+    }
+
+    const ratioValue = normalizeCompareText(ratio[key]);
+    const targetValue = normalizeCompareText(target[key]);
+
+    if (ratioValue && ratioValue !== targetValue) {
+      reasons.push(`${key} mismatch: ratio=${toStringValue(ratio[key])} / target=${toStringValue(target[key])}`);
+    }
+  }
+
+  return reasons;
+}
+
+function summarizeComprehensiveRatioCandidateForDebug(
+  ratio: ComprehensiveRatioCandidate,
+  target: ComprehensiveRatioTargetScope,
+) {
+  return {
+    id: ratio.id,
+    admissionYear: ratio.admissionYear,
+    updatedAt: ratio.updatedAt.toISOString(),
+    raw: {
+      region: ratio.region,
+      universityName: ratio.universityName,
+      admissionType: ratio.admissionType,
+      admissionName: ratio.admissionName,
+      track: ratio.track,
+      collegeName: ratio.collegeName,
+      recruitmentUnit: ratio.recruitmentUnit,
+      academicCompetencyRatio: ratio.academicCompetencyRatio,
+      careerCompetencyRatio: ratio.careerCompetencyRatio,
+      communityCompetencyRatio: ratio.communityCompetencyRatio,
+    },
+    normalized: getNormalizedComprehensiveRatioCandidateForDebug(ratio),
+    effectiveScope: getComprehensiveRatioEffectiveScope(ratio),
+    specificityTuple: getComprehensiveRatioSpecificityTuple(ratio, target),
+    matched: matchesComprehensiveRatioToTarget(ratio, target),
+    mismatchReasons: getComprehensiveRatioMismatchReasons(ratio, target),
+  };
 }
 
 function pickMatchedComprehensiveRatio(
   candidates: ComprehensiveRatioCandidate[],
   target: ComprehensiveRatioTargetScope,
 ): ComprehensiveRatioCandidate | null {
-  const targetUniversityName = normalizeCompareText(target.universityName);
-  const targetAdmissionName = normalizeCompareText(target.admissionName);
+  const matched = candidates
+    .filter((ratio) => matchesComprehensiveRatioToTarget(ratio, target))
+    .sort((a, b) => compareComprehensiveRatiosBySpecificity(a, b, target));
 
-  const baseMatched = candidates.filter((ratio) => {
-    if (normalizeCompareText(ratio.universityName) !== targetUniversityName) {
-      return false;
-    }
-
-    return matchesComprehensiveAdmissionContext(
-      ratio.admissionType,
-      ratio.admissionName,
-      target.admissionType,
-      target.admissionName,
-    );
-  });
-
-  const stageConfigs: Array<{
-    relaxRegion: boolean;
-    admissionNameMode: "exact" | "blank" | "any";
-    optionalKeys: readonly ComprehensiveRatioOptionalKey[];
-  }> = [
-    {
-      relaxRegion: false,
-      admissionNameMode: "exact",
-      optionalKeys: COMPREHENSIVE_RATIO_OPTIONAL_KEYS,
-    },
-    {
-      relaxRegion: false,
-      admissionNameMode: "exact",
-      optionalKeys: ["track", "collegeName"],
-    },
-    {
-      relaxRegion: false,
-      admissionNameMode: "exact",
-      optionalKeys: ["track"],
-    },
-    {
-      relaxRegion: false,
-      admissionNameMode: "exact",
-      optionalKeys: [],
-    },
-    {
-      relaxRegion: false,
-      admissionNameMode: "blank",
-      optionalKeys: COMPREHENSIVE_RATIO_OPTIONAL_KEYS,
-    },
-    {
-      relaxRegion: false,
-      admissionNameMode: "blank",
-      optionalKeys: ["track", "collegeName"],
-    },
-    {
-      relaxRegion: false,
-      admissionNameMode: "blank",
-      optionalKeys: ["track"],
-    },
-    {
-      relaxRegion: false,
-      admissionNameMode: "blank",
-      optionalKeys: [],
-    },
-    {
-      relaxRegion: true,
-      admissionNameMode: "exact",
-      optionalKeys: COMPREHENSIVE_RATIO_OPTIONAL_KEYS,
-    },
-    {
-      relaxRegion: true,
-      admissionNameMode: "exact",
-      optionalKeys: ["track", "collegeName"],
-    },
-    {
-      relaxRegion: true,
-      admissionNameMode: "exact",
-      optionalKeys: ["track"],
-    },
-    {
-      relaxRegion: true,
-      admissionNameMode: "exact",
-      optionalKeys: [],
-    },
-    {
-      relaxRegion: true,
-      admissionNameMode: "blank",
-      optionalKeys: COMPREHENSIVE_RATIO_OPTIONAL_KEYS,
-    },
-    {
-      relaxRegion: true,
-      admissionNameMode: "blank",
-      optionalKeys: ["track", "collegeName"],
-    },
-    {
-      relaxRegion: true,
-      admissionNameMode: "blank",
-      optionalKeys: ["track"],
-    },
-    {
-      relaxRegion: true,
-      admissionNameMode: "blank",
-      optionalKeys: [],
-    },
-    {
-      relaxRegion: true,
-      admissionNameMode: "any",
-      optionalKeys: [],
-    },
-  ];
-
-  for (const stage of stageConfigs) {
-    const matched = baseMatched
-      .filter((ratio) => {
-        const candidateAdmissionName = normalizeCompareText(ratio.admissionName);
-
-        if (stage.admissionNameMode === "exact") {
-          if (!candidateAdmissionName || !targetAdmissionName) {
-            return false;
-          }
-
-          if (
-            candidateAdmissionName !== targetAdmissionName &&
-            !candidateAdmissionName.includes(targetAdmissionName) &&
-            !targetAdmissionName.includes(candidateAdmissionName)
-          ) {
-            return false;
-          }
-        }
-
-        if (stage.admissionNameMode === "blank" && candidateAdmissionName) {
-          return false;
-        }
-
-        return matchesComprehensiveRatioToTarget(ratio, target, {
-          relaxRegion: stage.relaxRegion,
-          optionalKeys: stage.optionalKeys,
-        });
-      })
-      .sort((a, b) => compareComprehensiveRatiosForTarget(a, b, target));
-
-    if (matched.length > 0) {
-      return matched[0];
-    }
-  }
-
-  return null;
+  return matched[0] ?? null;
 }
 
 function normalizeHakjongDomainKey(
@@ -1028,9 +1208,10 @@ function normalizeHakjongDomainKey(
   const normalized = normalizeCompareText(domainSnapshot);
 
   if (!normalized) return null;
-  if (normalized.includes("학업역량") || normalized.includes("학업")) return "academic";
-  if (normalized.includes("진로역량") || normalized.includes("진로")) return "career";
-  if (normalized.includes("공동체역량") || normalized.includes("공동체")) return "community";
+  if (normalized.includes("학업")) return "academic";
+  if (normalized.includes("진로")) return "career";
+  if (normalized.includes("공동체")) return "community";
+  if (normalized.includes("인성")) return "community";
 
   return null;
 }
@@ -1066,45 +1247,33 @@ function buildHakjongDomainStats(submission: HakjongSubmissionForChart | null) {
   return stats;
 }
 
-function hasStoredComprehensiveBreakdown(
-  analysis: StudentAdmissionAnalysisSnapshot | null | undefined,
-): boolean {
-  if (!analysis) return false;
+const DOMAIN_RAW_MAX_SCORE = 150;
+const DOMAIN_CONVERTED_MAX_SCORE = 100;
 
-  return [
-    analysis.academicCompetencyScore,
-    analysis.careerCompetencyScore,
-    analysis.communityCompetencyScore,
-    analysis.academicWeightedScore,
-    analysis.careerWeightedScore,
-    analysis.communityWeightedScore,
-    analysis.comprehensiveTotalScore,
-  ].some((value) => value != null && Number.isFinite(value));
+function convertHakjongRawDomainScoreToHundredScale(rawScore: number): number {
+  if (!Number.isFinite(rawScore) || rawScore <= 0) return 0;
+  return Number(((rawScore / DOMAIN_RAW_MAX_SCORE) * DOMAIN_CONVERTED_MAX_SCORE).toFixed(2));
 }
 
-function buildComprehensiveCompetencyChart(params: {
+function buildComprehensiveCompetencyScoreResult(params: {
   ratio: ComprehensiveRatioCandidate | null;
   submission: HakjongSubmissionForChart | null;
-  premiumLocked: boolean;
-  admissionType: string | null;
-  admissionName: string | null;
-  storedAnalysis?: StudentAdmissionAnalysisSnapshot | null;
-}): ComprehensiveCompetencyChartBlock | null {
-  const {
-    ratio,
-    submission,
-    premiumLocked,
-    admissionType,
-    admissionName,
-    storedAnalysis = null,
-  } = params;
+  admissionType: string | null | undefined;
+  admissionName: string | null | undefined;
+}): {
+  normalizedRatios: ReturnType<typeof buildNormalizedComprehensiveRatioSet>;
+  hasRatio: boolean;
+  hasSubmissionScore: boolean;
+  items: ComprehensiveCompetencyChartItem[];
+  totalScore: number | null;
+} | null {
+  const { ratio, submission, admissionType, admissionName } = params;
 
   if (!isComprehensiveAdmission(admissionType, admissionName)) {
     return null;
   }
 
   const stats = buildHakjongDomainStats(submission);
-
   const answeredQuestionCount =
     stats.academic.questionCount +
     stats.career.questionCount +
@@ -1113,62 +1282,29 @@ function buildComprehensiveCompetencyChart(params: {
   const hasSubmissionScore = answeredQuestionCount > 0;
   const hasRatio = Boolean(ratio);
 
-  const storedRatioSource: ComprehensiveRatioLike | null = storedAnalysis
-    ? {
-        academicCompetencyRatio: storedAnalysis.academicCompetencyRatio,
-        careerCompetencyRatio: storedAnalysis.careerCompetencyRatio,
-        communityCompetencyRatio: storedAnalysis.communityCompetencyRatio,
-      }
-    : null;
-
-  const storedRatios = buildNormalizedComprehensiveRatioSet(storedRatioSource);
-  const liveRatios = buildNormalizedComprehensiveRatioSet(ratio);
-  const normalizedRatios = storedRatios.rawTotal > 0 ? storedRatios : liveRatios;
-
-  const hasStoredBreakdown = hasStoredComprehensiveBreakdown(storedAnalysis);
-
-  if (!hasRatio && !hasSubmissionScore && !hasStoredBreakdown) {
+  if (!hasRatio && !hasSubmissionScore) {
     return null;
   }
+
+  const normalizedRatios = buildNormalizedComprehensiveRatioSet(ratio);
 
   function createItem(
     key: "academic" | "career" | "community",
     label: string,
     description: string | null,
-    fallbackUniversityRatioPercent: number,
+    universityRatioPercent: number,
   ): ComprehensiveCompetencyChartItem {
     const domain = stats[key];
-    const storedScoreMap = {
-      academic: storedAnalysis?.academicCompetencyScore,
-      career: storedAnalysis?.careerCompetencyScore,
-      community: storedAnalysis?.communityCompetencyScore,
-    } as const;
-    const storedWeightedMap = {
-      academic: storedAnalysis?.academicWeightedScore,
-      career: storedAnalysis?.careerWeightedScore,
-      community: storedAnalysis?.communityWeightedScore,
-    } as const;
-    const storedRatioMap = {
-      academic: normalizedRatios.academic,
-      career: normalizedRatios.career,
-      community: normalizedRatios.community,
-    } as const;
-
-    const storedScore = toNumber(storedScoreMap[key]);
-    const fallbackScore =
+    const userRawScore =
       hasSubmissionScore && domain.questionCount > 0
-        ? Number(((domain.score * 2) / 3).toFixed(2))
+        ? Number(domain.score.toFixed(2))
         : null;
-    const userPercent = storedScore ?? fallbackScore;
-
-    const storedWeighted = toNumber(storedWeightedMap[key]);
-    const universityRatioPercent =
-      storedRatioMap[key] > 0 ? storedRatioMap[key] : fallbackUniversityRatioPercent;
+    const userConvertedScore =
+      userRawScore != null ? convertHakjongRawDomainScoreToHundredScale(userRawScore) : null;
     const weightedPercent =
-      storedWeighted ??
-      (userPercent != null
-        ? Number(((userPercent * universityRatioPercent) / 100).toFixed(2))
-        : null);
+      userConvertedScore != null && hasRatio
+        ? Number(((userConvertedScore * universityRatioPercent) / 100).toFixed(2))
+        : null;
 
     return {
       key,
@@ -1176,56 +1312,141 @@ function buildComprehensiveCompetencyChart(params: {
       description: toStringValue(description),
       universityRatioPercent: toPercentValue(universityRatioPercent),
       questionCount: domain.questionCount,
-      userScore: userPercent != null ? Number(userPercent.toFixed(2)) : null,
-      userMaxScore: null,
-      userPercent: userPercent != null ? Number(userPercent.toFixed(2)) : null,
-      weightedPercent:
-        weightedPercent != null ? Number(weightedPercent.toFixed(2)) : null,
+      userRawScore,
+      userConvertedScore,
+      userScore: userConvertedScore,
+      userMaxScore: userConvertedScore != null ? DOMAIN_CONVERTED_MAX_SCORE : null,
+      userPercent: userConvertedScore,
+      weightedPercent,
     };
   }
 
-  const rebalancedItems = rebalanceWeightedPercentItems([
+  const items = rebalanceWeightedPercentItems([
     createItem(
       "academic",
       "학업역량",
       ratio?.academicCompetencyDescription ?? null,
-      liveRatios.academic,
+      normalizedRatios.academic,
     ),
     createItem(
       "career",
       "진로역량",
       ratio?.careerCompetencyDescription ?? null,
-      liveRatios.career,
+      normalizedRatios.career,
     ),
     createItem(
       "community",
       "공동체역량",
       ratio?.communityCompetencyDescription ?? null,
-      liveRatios.community,
+      normalizedRatios.community,
     ),
   ]);
 
-  const subtitle = premiumLocked
-    ? "결제 후 학종 적합성 결과와 대학별 반영 비율을 함께 확인할 수 있습니다."
-    : hasStoredBreakdown
-      ? `저장된 학종 적합성 결과와 모집단위별 대학 반영 비율을 불러왔습니다.${storedAnalysis?.calculatedAt ? ` 계산 시각: ${storedAnalysis.calculatedAt.toISOString()}` : ""}`
-      : hasRatio && hasSubmissionScore
-        ? normalizedRatios.wasNormalized
-          ? `학종 적합성 최신 완료 제출(${submission?.version ?? "-"})의 영역별 점수와 모집단위별 대학 반영 비율을 계산했습니다. 비율 합계가 ${normalizedRatios.rawTotal.toFixed(2)}여서 100 기준으로 정규화했습니다.`
-          : `학종 적합성 최신 완료 제출(${submission?.version ?? "-"})의 영역별 점수와 모집단위별 대학 반영 비율을 함께 계산했습니다.`
-        : hasRatio && !hasSubmissionScore
-          ? normalizedRatios.wasNormalized
-            ? `학종 적합성 완료 제출이 없어 모집단위별 대학 역량 반영 비율만 표시합니다. 비율 합계가 ${normalizedRatios.rawTotal.toFixed(2)}여서 100 기준으로 정규화했습니다.`
-            : "학종 적합성 완료 제출이 없어 모집단위별 대학 역량 반영 비율만 표시합니다."
-          : hasSubmissionScore
-            ? `대학별 역량 반영 비율 데이터가 없어 학종 적합성 최신 완료 제출(${submission?.version ?? "-"})의 영역별 점수만 표시합니다.`
-            : "학종 역량 데이터를 표시합니다.";
+  const totalScore =
+    hasRatio && hasSubmissionScore
+      ? Number(
+          items
+            .reduce((sum, item) => {
+              const value = item.weightedPercent;
+              return sum + (value != null && Number.isFinite(value) ? value : 0);
+            }, 0)
+            .toFixed(2),
+        )
+      : null;
 
   return {
-    title: "대학별 종합전형 비율",
+    normalizedRatios,
+    hasRatio,
+    hasSubmissionScore,
+    items,
+    totalScore,
+  };
+}
+
+function getComprehensiveCompetencyTotalScore(params: {
+  ratio: ComprehensiveRatioCandidate | null;
+  submission: HakjongSubmissionForChart | null;
+  admissionType: string | null | undefined;
+  admissionName: string | null | undefined;
+}): number | null {
+  return buildComprehensiveCompetencyScoreResult(params)?.totalScore ?? null;
+}
+
+function getComprehensiveSupportLevelFromTotalScore(
+  totalScore: number | null | undefined,
+): SupportLevel | null {
+  if (typeof totalScore !== "number" || !Number.isFinite(totalScore)) {
+    return null;
+  }
+
+  if (totalScore >= 95) return SupportLevel.DOWNWARD;
+  if (totalScore >= 90) return SupportLevel.STABLE;
+  if (totalScore >= 80) return SupportLevel.FIT;
+  if (totalScore >= 60) return SupportLevel.CHALLENGE;
+  return SupportLevel.UPWARD;
+}
+
+function buildComprehensiveCompetencyChart(params: {
+  ratio: ComprehensiveRatioCandidate | null;
+  submission: HakjongSubmissionForChart | null;
+  premiumLocked: boolean;
+  admissionType: string | null;
+  admissionName: string | null;
+}): ComprehensiveCompetencyChartBlock | null {
+  const { ratio, submission, premiumLocked, admissionType, admissionName } = params;
+  const computed = buildComprehensiveCompetencyScoreResult({
+    ratio,
+    submission,
+    admissionType,
+    admissionName,
+  });
+
+  if (!computed) {
+    return null;
+  }
+
+  const { normalizedRatios, hasRatio, hasSubmissionScore, items, totalScore } = computed;
+
+  const subtitle = premiumLocked
+    ? "결제 후 학종 적합성 결과와 대학별 반영 비율을 함께 확인할 수 있습니다."
+    : hasRatio && hasSubmissionScore
+      ? normalizedRatios.wasNormalized
+        ? `학종 적합성 최신 완료 제출(${submission?.version ?? "-"})의 영역별 점수를 150점 만점에서 100점 만점으로 환산한 뒤 모집단위별 대학 반영 비율을 적용했습니다. 비율 합계가 ${normalizedRatios.rawTotal.toFixed(2)}여서 100 기준으로 정규화했습니다.`
+        : `학종 적합성 최신 완료 제출(${submission?.version ?? "-"})의 영역별 점수를 150점 만점에서 100점 만점으로 환산한 뒤 모집단위별 대학 반영 비율을 적용했습니다.`
+      : hasRatio && !hasSubmissionScore
+        ? normalizedRatios.wasNormalized
+          ? `학종 적합성 완료 제출이 없어 모집단위별 대학 역량 반영 비율만 표시합니다. 비율 합계가 ${normalizedRatios.rawTotal.toFixed(2)}여서 100 기준으로 정규화했습니다.`
+          : "학종 적합성 완료 제출이 없어 모집단위별 대학 역량 반영 비율만 표시합니다."
+        : hasSubmissionScore
+          ? `대학별 역량 반영 비율 데이터가 없어 학종 적합성 최신 완료 제출(${submission?.version ?? "-"})의 100점 환산 영역 점수만 표시합니다.`
+          : "학종 역량 데이터를 표시합니다.";
+
+  return {
+    title: "학종 역량 그래프",
     subtitle,
     locked: premiumLocked,
-    items: rebalancedItems,
+    items,
+    totalScore,
+    totalMaxScore: totalScore != null ? DOMAIN_CONVERTED_MAX_SCORE : null,
+    labels: items.map((item) => item.label),
+    series: [
+      {
+        name: "대학별 반영 비율",
+        data: items.map((item) => toPercentValue(item.universityRatioPercent)),
+      },
+      {
+        name: "학종 적합성 검사(100점 환산)",
+        data: items.map((item) =>
+          item.userConvertedScore != null ? Number(item.userConvertedScore.toFixed(2)) : null,
+        ),
+      },
+      {
+        name: "반영 결과",
+        data: items.map((item) =>
+          item.weightedPercent != null ? Number(item.weightedPercent.toFixed(2)) : null,
+        ),
+      },
+    ],
   };
 }
 
@@ -1238,45 +1459,57 @@ function buildComprehensiveScoreTrendChart(
 } {
   return {
     title: "학종 적합성 반영 그래프",
-    labels: chart.items.map((item) => item.label),
-    series: [
-      {
-        name: "대학별 반영 비율",
-        data: chart.items.map((item) => toPercentValue(item.universityRatioPercent)),
-      },
-      {
-        name: "학종 적합성 검사",
-        data: chart.items.map((item) =>
-          item.userPercent != null ? Number(item.userPercent.toFixed(2)) : null,
-        ),
-      },
-      {
-        name: "반영 결과",
-        data: chart.items.map((item) =>
-          item.weightedPercent != null ? Number(item.weightedPercent.toFixed(2)) : null,
-        ),
-      },
-    ],
+    labels: chart.labels,
+    series: chart.series,
   };
 }
 
-function getComprehensiveCompetencyTotalScore(
-  chart: ComprehensiveCompetencyChartBlock | null | undefined,
-  storedAnalysis?: StudentAdmissionAnalysisSnapshot | null,
-): number | null {
-  const storedTotal = toNumber(storedAnalysis?.comprehensiveTotalScore);
-  if (storedTotal != null) {
-    return Number(storedTotal.toFixed(2));
+
+function inferSubjectGroupFromGrade(grade: StudentGradeRow) {
+  const rawGroup = String(grade.subjectGroupSnapshot ?? "").replace(/\s+/g, "").trim();
+  if (rawGroup) {
+    return { subjectGroup: rawGroup, inferred: false as const, reason: "snapshot" };
   }
 
-  if (!chart || chart.locked) return null;
+  const subjectName = String(grade.subjectName ?? "").replace(/\s+/g, "").trim();
 
-  const total = chart.items.reduce((sum, item) => {
-    const value = item.weightedPercent;
-    return sum + (value != null && Number.isFinite(value) ? value : 0);
-  }, 0);
+  if (!subjectName) {
+    return { subjectGroup: "기타과목", inferred: true as const, reason: "empty_subject_name_fallback" };
+  }
 
-  return Number(total.toFixed(2));
+  if (subjectName.includes("한국사")) {
+    return { subjectGroup: "한국사", inferred: true as const, reason: "subject_name_korean_history" };
+  }
+
+  if (subjectName.includes("국어") || ["문학", "독서", "화법과작문", "언어와매체", "실용국어", "심화국어", "고전읽기"].some((keyword) => subjectName.includes(keyword))) {
+    return { subjectGroup: "국어", inferred: true as const, reason: "subject_name_korean" };
+  }
+
+  if (subjectName.includes("영어") || ["영미문학", "영어회화", "영어독해", "영어권문화"].some((keyword) => subjectName.includes(keyword))) {
+    return { subjectGroup: "영어", inferred: true as const, reason: "subject_name_english" };
+  }
+
+  if (["일본어", "중국어", "독일어", "프랑스어", "스페인어", "러시아어", "아랍어", "베트남어"].some((keyword) => subjectName.includes(keyword))) {
+    return { subjectGroup: "제2외국어", inferred: true as const, reason: "subject_name_second_foreign_language" };
+  }
+
+  if (subjectName.includes("수학") || ["미적분", "확률과통계", "기하", "대수", "수학과제탐구", "기본수학", "인공지능수학", "경제수학", "실용수학"].some((keyword) => subjectName.includes(keyword))) {
+    return { subjectGroup: "수학", inferred: true as const, reason: "subject_name_math" };
+  }
+
+  if (["통합사회", "사회문화", "생활과윤리", "윤리와사상", "정치와법", "경제", "세계사", "동아시아사", "한국지리", "세계지리", "역사", "도덕", "지리", "사회문제탐구"].some((keyword) => subjectName.includes(keyword))) {
+    return { subjectGroup: "사회", inferred: true as const, reason: "subject_name_social" };
+  }
+
+  if (["통합과학", "과학탐구실험", "물리", "화학", "생명과학", "지구과학", "과학사", "융합과학", "정보"].some((keyword) => subjectName.includes(keyword))) {
+    return { subjectGroup: "과학", inferred: true as const, reason: "subject_name_science" };
+  }
+
+  if (subjectName.includes("한문")) {
+    return { subjectGroup: "한문", inferred: true as const, reason: "subject_name_chinese_classics" };
+  }
+
+  return { subjectGroup: "기타과목", inferred: true as const, reason: "subject_name_default_other" };
 }
 
 function mapStudentGradeToCalculationRow(grade: StudentGradeRow) {
@@ -1292,6 +1525,7 @@ function mapStudentGradeToCalculationRow(grade: StudentGradeRow) {
   const achievementARatio = grade.achievementARatio ?? 0;
   const achievementBRatio = grade.achievementBRatio ?? 0;
   const achievementCRatio = grade.achievementCRatio ?? 0;
+  const resolvedSubjectGroup = inferSubjectGroupFromGrade(grade);
 
   return {
     academicTerm:
@@ -1299,7 +1533,7 @@ function mapStudentGradeToCalculationRow(grade: StudentGradeRow) {
     schoolYear,
     semester,
     subjectName: grade.subjectName ?? "",
-    subjectGroup: grade.subjectGroupSnapshot ?? "",
+    subjectGroup: resolvedSubjectGroup.subjectGroup,
     completionType: grade.completionTypeSnapshot ?? "",
     unit: String(credits),
     credits,
@@ -1314,6 +1548,8 @@ function mapStudentGradeToCalculationRow(grade: StudentGradeRow) {
     achievementARatio,
     achievementBRatio,
     achievementCRatio,
+    __subjectGroupInferenceReason: resolvedSubjectGroup.reason,
+    __subjectGroupWasInferred: resolvedSubjectGroup.inferred,
   };
 }
 
@@ -1358,6 +1594,211 @@ function isRulePayloadObject(
   value: Prisma.JsonValue | null,
 ): value is Prisma.JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function hasEmbeddedScoreTablePayload(payload: Prisma.JsonObject): boolean {
+  const binding = payload["scoreTableBinding"];
+  const rows = payload["scoreTableRows"];
+
+  return (
+    !!binding &&
+    typeof binding === "object" &&
+    !Array.isArray(binding) &&
+    (binding as Record<string, unknown>)["applyMode"] !== "NONE" &&
+    Array.isArray(rows) &&
+    rows.length > 0
+  );
+}
+
+async function hydrateRulePayloadWithStoredScoreTable(
+  ruleId: string,
+  rawPayload: Prisma.JsonObject,
+): Promise<HydratedCalculateUniversityConversionPayload> {
+  if (hasEmbeddedScoreTablePayload(rawPayload)) {
+    return rawPayload as unknown as HydratedCalculateUniversityConversionPayload;
+  }
+
+  const delegate = (db as unknown as Record<string, unknown>)[
+    "universityConversionRuleScoreTableBinding"
+  ] as
+    | {
+        findUnique?: (args: {
+          where: { ruleId: string };
+          include: {
+            scoreTable: {
+              include: {
+                rows: {
+                  orderBy: { sortOrder: "asc" };
+                };
+              };
+            };
+          };
+        }) => Promise<
+          | {
+              applyMode: string;
+              sourceMetric: string;
+              baseColumn: string;
+              scoreTable: {
+                rows: ScoreTableRowRecord[];
+              } | null;
+            }
+          | null
+        >;
+      }
+    | undefined;
+
+  if (!delegate?.findUnique) {
+    return rawPayload as unknown as HydratedCalculateUniversityConversionPayload;
+  }
+
+  const binding = await delegate.findUnique({
+    where: { ruleId },
+    include: {
+      scoreTable: {
+        include: {
+          rows: {
+            orderBy: { sortOrder: "asc" },
+          },
+        },
+      },
+    },
+  });
+
+  if (!binding?.scoreTable?.rows?.length) {
+    return rawPayload as unknown as HydratedCalculateUniversityConversionPayload;
+  }
+
+  const scoreTableBinding: ScoreTableBindingPayload = {
+    applyMode:
+      binding.applyMode === "INTEGRATED_AVERAGE_TO_BASE_SCORE"
+        ? "INTEGRATED_AVERAGE_TO_BASE_SCORE"
+        : "NONE",
+    sourceMetric:
+      binding.sourceMetric === "COMMON_SCORE"
+        ? "COMMON_SCORE"
+        : "INTEGRATED_AVERAGE_SCORE",
+    baseColumn:
+      binding.baseColumn === "SCORE_700" ||
+      binding.baseColumn === "SCORE_400" ||
+      binding.baseColumn === "SCORE_200" ||
+      binding.baseColumn === "SCORE_150"
+        ? binding.baseColumn
+        : "SCORE_1000",
+  };
+
+  const scoreTableRows: ScoreTableRowPayload[] = binding.scoreTable.rows.map((row: ScoreTableRowRecord) => ({
+    minScore: toNumber(row["minScore"]) ?? 0,
+    maxScore: toNumber(row["maxScore"]) ?? 0,
+    finalGrade: toNumber(row["finalGrade"]) ?? 0,
+    score1000: toNumber(row["score1000"]) ?? 0,
+    score700: toNumber(row["score700"]) ?? 0,
+    score400: toNumber(row["score400"]) ?? 0,
+    score200: toNumber(row["score200"]) ?? 0,
+    score150: toNumber(row["score150"]) ?? 0,
+    sortOrder: toNumber(row["sortOrder"]) ?? 0,
+  }));
+
+  return {
+    ...(rawPayload as unknown as CalculateUniversityConversionPayload),
+    scoreTableBinding,
+    scoreTableRows
+  };
+}
+
+
+async function getRuleScoreTableUpdatedAtMap(
+  ruleIds: string[],
+): Promise<Map<string, number>> {
+  const normalizedRuleIds = Array.from(
+    new Set(ruleIds.filter((ruleId): ruleId is string => hasText(ruleId))),
+  );
+  const result = new Map<string, number>();
+
+  if (normalizedRuleIds.length === 0) {
+    return result;
+  }
+
+  const delegate = (db as unknown as Record<string, unknown>)[
+    "universityConversionRuleScoreTableBinding"
+  ] as
+    | {
+        findMany?: (args: {
+          where: { ruleId: { in: string[] } };
+          include: {
+            scoreTable: {
+              include: {
+                rows: true;
+              };
+            };
+          };
+        }) => Promise<unknown[]>;
+      }
+    | undefined;
+
+  if (!delegate?.findMany) {
+    return result;
+  }
+
+  try {
+    const bindings = await delegate.findMany({
+      where: {
+        ruleId: {
+          in: normalizedRuleIds,
+        },
+      },
+      include: {
+        scoreTable: {
+          include: {
+            rows: true,
+          },
+        },
+      },
+    });
+
+    for (const binding of bindings) {
+      const bindingRecord = binding as Record<string, unknown>;
+      const ruleId = toStringValue(bindingRecord["ruleId"]);
+
+      if (!ruleId) {
+        continue;
+      }
+
+      const scoreTable =
+        bindingRecord["scoreTable"] &&
+        typeof bindingRecord["scoreTable"] === "object" &&
+        !Array.isArray(bindingRecord["scoreTable"])
+          ? (bindingRecord["scoreTable"] as Record<string, unknown>)
+          : null;
+      const scoreTableRows = Array.isArray(scoreTable?.["rows"])
+        ? (scoreTable?.["rows"] as unknown[])
+        : [];
+
+      result.set(
+        ruleId,
+        getLatestTimestamp([
+          bindingRecord["updatedAt"] as Date | string | number | null | undefined,
+          scoreTable?.["updatedAt"] as Date | string | number | null | undefined,
+          ...scoreTableRows.map((row) =>
+            row && typeof row === "object" && !Array.isArray(row)
+              ? ((row as Record<string, unknown>)["updatedAt"] as
+                  | Date
+                  | string
+                  | number
+                  | null
+                  | undefined)
+              : undefined,
+          ),
+        ]),
+      );
+    }
+  } catch (error) {
+    console.error(
+      "[student/admissions/search/[id]] score table updatedAt lookup error:",
+      error,
+    );
+  }
+
+  return result;
 }
 
 function getUniversityComprehensiveRatioDelegate(): UniversityComprehensiveRatioDelegate | null {
@@ -1425,7 +1866,6 @@ export async function GET(
       where: { id, isActive: true },
       select: {
         id: true,
-        admissionYear: true,
         updatedAt: true,
         region: true,
         universityName: true,
@@ -1505,33 +1945,30 @@ export async function GET(
     ) {
       try {
         comprehensiveRatioCandidates =
-          await universityComprehensiveRatioDelegate
-            .findMany({
-              where: {
-                isActive: true,
-              },
-              select: {
-                id: true,
-                updatedAt: true,
-                admissionYear: true,
-                region: true,
-                universityName: true,
-                admissionType: true,
-                admissionName: true,
-                track: true,
-                collegeName: true,
-                recruitmentUnit: true,
-                academicCompetencyRatio: true,
-                academicCompetencyDescription: true,
-                careerCompetencyRatio: true,
-                careerCompetencyDescription: true,
-                communityCompetencyRatio: true,
-                communityCompetencyDescription: true,
-              },
-            })
-            .then((rows) =>
-              rows.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()),
-            );
+          await universityComprehensiveRatioDelegate.findMany({
+            where: {
+              isActive: true,
+              universityName,
+            },
+            select: {
+              id: true,
+              updatedAt: true,
+              admissionYear: true,
+              region: true,
+              universityName: true,
+              admissionType: true,
+              admissionName: true,
+              track: true,
+              collegeName: true,
+              recruitmentUnit: true,
+              academicCompetencyRatio: true,
+              academicCompetencyDescription: true,
+              careerCompetencyRatio: true,
+              careerCompetencyDescription: true,
+              communityCompetencyRatio: true,
+              communityCompetencyDescription: true,
+            },
+          });
       } catch (error) {
         if (isUniversityComprehensiveRatioTableMissingError(error)) {
           console.warn(
@@ -1560,37 +1997,94 @@ export async function GET(
         comprehensiveRatioTarget,
       );
 
-    console.log("[admissions detail] comprehensive target", {
-      region,
-      universityName,
-      admissionType,
-      admissionName,
-      track,
-      collegeName,
-      recruitmentUnit,
-    });
+    let nearbyComprehensiveRatioCandidates: ComprehensiveRatioCandidate[] = [];
 
-    console.log(
-      "[admissions detail] comprehensive ratio candidates",
-      comprehensiveRatioCandidates.map((ratio) => ({
-        id: ratio.id,
-        region: ratio.region,
-        universityName: ratio.universityName,
-        admissionType: ratio.admissionType,
-        admissionName: ratio.admissionName,
-        track: ratio.track,
-        collegeName: ratio.collegeName,
-        recruitmentUnit: ratio.recruitmentUnit,
-        academicCompetencyRatio: ratio.academicCompetencyRatio,
-        careerCompetencyRatio: ratio.careerCompetencyRatio,
-        communityCompetencyRatio: ratio.communityCompetencyRatio,
-      })),
-    );
+    if (
+      isComprehensiveAdmission(admissionType, admissionName) &&
+      universityComprehensiveRatioDelegate &&
+      !matchedComprehensiveRatio &&
+      comprehensiveRatioCandidates.length === 0
+    ) {
+      try {
+        nearbyComprehensiveRatioCandidates =
+          await universityComprehensiveRatioDelegate.findMany({
+            where: {
+              isActive: true,
+              region,
+            },
+            select: {
+              id: true,
+              updatedAt: true,
+              admissionYear: true,
+              region: true,
+              universityName: true,
+              admissionType: true,
+              admissionName: true,
+              track: true,
+              collegeName: true,
+              recruitmentUnit: true,
+              academicCompetencyRatio: true,
+              academicCompetencyDescription: true,
+              careerCompetencyRatio: true,
+              careerCompetencyDescription: true,
+              communityCompetencyRatio: true,
+              communityCompetencyDescription: true,
+            },
+          });
+      } catch (error) {
+        if (isUniversityComprehensiveRatioTableMissingError(error)) {
+          nearbyComprehensiveRatioCandidates = [];
+        } else {
+          throw error;
+        }
+      }
+    }
 
-    console.log(
-      "[admissions detail] matched comprehensive ratio",
-      matchedComprehensiveRatio,
-    );
+    if (isComprehensiveAdmission(admissionType, admissionName)) {
+      const ratioDebugPayload = {
+        admissionResultId: row.id,
+        target: comprehensiveRatioTarget,
+        normalizedTarget: getNormalizedComprehensiveRatioTargetForDebug(
+          comprehensiveRatioTarget,
+        ),
+        exactUniversityCandidateCount: comprehensiveRatioCandidates.length,
+        matchedRatioId: matchedComprehensiveRatio?.id ?? null,
+        matchedRatioSummary: matchedComprehensiveRatio
+          ? summarizeComprehensiveRatioCandidateForDebug(
+              matchedComprehensiveRatio,
+              comprehensiveRatioTarget,
+            )
+          : null,
+        candidateSamples: comprehensiveRatioCandidates
+          .slice(0, COMPREHENSIVE_RATIO_DEBUG_LIMIT)
+          .map((ratio) =>
+            summarizeComprehensiveRatioCandidateForDebug(
+              ratio,
+              comprehensiveRatioTarget,
+            ),
+          ),
+        nearbyRegionCandidateCount:
+          !matchedComprehensiveRatio && comprehensiveRatioCandidates.length === 0
+            ? nearbyComprehensiveRatioCandidates.length
+            : undefined,
+        nearbyRegionCandidateSamples:
+          !matchedComprehensiveRatio && comprehensiveRatioCandidates.length === 0
+            ? nearbyComprehensiveRatioCandidates
+                .slice(0, COMPREHENSIVE_RATIO_DEBUG_LIMIT)
+                .map((ratio) =>
+                  summarizeComprehensiveRatioCandidateForDebug(
+                    ratio,
+                    comprehensiveRatioTarget,
+                  ),
+                )
+            : undefined,
+      };
+
+      console.log(
+        "[admissions detail] comprehensive ratio debug\n" +
+          JSON.stringify(ratioDebugPayload, null, 2),
+      );
+    }
 
     const user = await getOptionalCurrentUser();
 
@@ -1599,133 +2093,401 @@ export async function GET(
     let supportLevelDisplay = "결제 후 이용 가능";
     let saved = false;
     let latestHakjongSubmission: HakjongSubmissionForChart | null = null;
-    let effectiveAnalysis: StudentAdmissionAnalysisSnapshot | null = null;
 
-    if (user) {
-      const currentUser = user;
+    if (user?.id) {
+      if (isComprehensiveAdmission(admissionType, admissionName)) {
+        latestHakjongSubmission = await db.hakjongFitSubmission.findFirst({
+          where: {
+            userId: user.id,
+            completedAt: {
+              not: null,
+            },
+          },
+          orderBy: [
+            { completedAt: "desc" },
+            { updatedAt: "desc" },
+            { createdAt: "desc" },
+          ],
+          select: {
+            id: true,
+            version: true,
+            totalQuestionCount: true,
+            completedAt: true,
+            updatedAt: true,
+            answers: {
+              orderBy: [{ displayOrder: "asc" }],
+              select: {
+                questionId: true,
+                displayOrder: true,
+                earnedScore: true,
+                domainSnapshot: true,
+              },
+            },
+          },
+        });
+      }
 
-      try {
-        if (isComprehensiveAdmission(admissionType, admissionName)) {
-          try {
-            latestHakjongSubmission = await db.hakjongFitSubmission.findFirst({
+      const now = new Date();
+
+      const entitlement = await db.userEntitlement.findFirst({
+        where: {
+          userId: user.id,
+          featureCode: EntitlementFeatureCode.ANALYSIS_30D,
+          status: EntitlementStatus.ACTIVE,
+          expiresAt: {
+            gt: now,
+          },
+        },
+        select: {
+          id: true,
+        },
+      });
+
+      premiumLocked = !entitlement;
+
+      if (entitlement) {
+        const [cachedAnalysis, savedItem, lockedSubmission, attendance, ruleCandidates] =
+          await Promise.all([
+            db.studentAdmissionAnalysisResult.findUnique({
               where: {
-                userId: currentUser.id,
-                completedAt: {
-                  not: null,
+                userId_admissionResultId: {
+                  userId: user.id,
+                  admissionResultId: row.id,
                 },
               },
+              select: {
+                convertedScore: true,
+                supportLevel: true,
+                calculatedAt: true,
+                calculationMemo: true,
+              },
+            }),
+            db.studentSavedRecruitmentUnit.findUnique({
+              where: {
+                userId_admissionResultId: {
+                  userId: user.id,
+                  admissionResultId: row.id,
+                },
+              },
+              select: {
+                id: true,
+              },
+            }),
+            db.studentRecordSubmission.findFirst({
+              where: {
+                userId: user.id,
+                isLocked: true,
+              },
               orderBy: [
-                { completedAt: "desc" },
+                { finalizedAt: "desc" },
                 { updatedAt: "desc" },
                 { createdAt: "desc" },
               ],
               select: {
                 id: true,
-                version: true,
-                totalQuestionCount: true,
-                completedAt: true,
                 updatedAt: true,
-                answers: {
-                  orderBy: [{ displayOrder: "asc" }],
+                finalizedAt: true,
+                inputMethod: true,
+                grades: {
+                  orderBy: [
+                    { schoolYear: "asc" },
+                    { semester: "asc" },
+                    { subjectName: "asc" },
+                  ],
                   select: {
-                    questionId: true,
-                    displayOrder: true,
-                    earnedScore: true,
-                    domainSnapshot: true,
+                    schoolYear: true,
+                    semester: true,
+                    academicTermLabel: true,
+                    subjectGroupSnapshot: true,
+                    completionTypeSnapshot: true,
+                    subjectName: true,
+                    credits: true,
+                    rawScore: true,
+                    averageScore: true,
+                    standardDeviation: true,
+                    achievement: true,
+                    grade: true,
+                    enrolledStudentCount: true,
+                    achievementARatio: true,
+                    achievementBRatio: true,
+                    achievementCRatio: true,
                   },
                 },
               },
-            });
-          } catch (error) {
-            console.error(
-              "[student/admissions/search/[id]] hakjong submission lookup error:",
-              error,
-            );
-          }
-        }
-
-        let entitlement: { id: string } | null = null;
-
-        try {
-          entitlement = await db.userEntitlement.findFirst({
-            where: {
-              userId: currentUser.id,
-              featureCode: EntitlementFeatureCode.ANALYSIS_30D,
-              status: EntitlementStatus.ACTIVE,
-              expiresAt: {
-                gt: new Date(),
+            }),
+            db.studentRecordAttendance.findUnique({
+              where: {
+                userId: user.id,
               },
+              select: {
+                includeAttendance: true,
+                absence: true,
+                lateness: true,
+                earlyLeave: true,
+                outing: true,
+                updatedAt: true,
+              },
+            }),
+            db.universityConversionRule.findMany({
+              where: {
+                status: UniversityConversionRuleStatus.ACTIVE,
+                isActive: true,
+                region,
+                university: universityName,
+              },
+              select: {
+                id: true,
+                version: true,
+                updatedAt: true,
+                region: true,
+                university: true,
+                admissionType: true,
+                admissionName: true,
+                track: true,
+                collegeName: true,
+                recruitmentUnit: true,
+                rawPayload: true,
+              },
+            }),
+          ]);
+
+        const ruleScoreTableUpdatedAtMap = await getRuleScoreTableUpdatedAtMap(
+          ruleCandidates.map((rule) => rule.id),
+        );
+
+        saved = Boolean(savedItem);
+
+        const targetScope: RuleTargetScope = {
+          region,
+          university: universityName,
+          admissionType,
+          admissionName,
+          track,
+          collegeName,
+          recruitmentUnit,
+        };
+
+        const matchedRule =
+          ruleCandidates
+            .filter((rule: RuleCandidate) => matchesRuleToTarget(rule, targetScope))
+            .sort((a: RuleCandidate, b: RuleCandidate) =>
+              compareRulesBySpecificity(a, b),
+            )[0] ?? null;
+
+        const latestSourceUpdatedAt: number = getLatestTimestamp([
+          row.updatedAt,
+          lockedSubmission?.updatedAt,
+          lockedSubmission?.finalizedAt,
+          attendance?.updatedAt,
+          matchedRule?.updatedAt,
+          matchedRule ? ruleScoreTableUpdatedAtMap.get(matchedRule.id) : undefined,
+          matchedComprehensiveRatio?.updatedAt,
+          latestHakjongSubmission?.updatedAt,
+          latestHakjongSubmission?.completedAt,
+        ]);
+
+        const hasUsableCachedScore =
+          cachedAnalysis?.convertedScore != null &&
+          Number.isFinite(cachedAnalysis.convertedScore) &&
+          cachedAnalysis.convertedScore > 0;
+
+        const cacheFresh = Boolean(
+          cachedAnalysis?.calculatedAt &&
+            cachedAnalysis.calculatedAt.getTime() >= latestSourceUpdatedAt &&
+            hasUsableCachedScore &&
+            cachedAnalysis?.calculationMemo?.includes(
+              UNIVERSITY_CONVERSION_ANALYSIS_CACHE_VERSION,
+            ),
+        );
+
+        let effectiveAnalysis = cachedAnalysis;
+
+        const isComprehensive = isComprehensiveAdmission(admissionType, admissionName);
+        const isSchoolRecord = isSchoolRecordAdmission(admissionType, admissionName);
+        const isEssay = isEssayAdmission(admissionType, admissionName);
+        const runtimeComprehensiveTotalScore = getComprehensiveCompetencyTotalScore({
+          ratio: matchedComprehensiveRatio,
+          submission: latestHakjongSubmission,
+          admissionType,
+          admissionName,
+        });
+
+        if (!cacheFresh) {
+          let nextConvertedScore: number | null = null;
+          let nextSupportLevel: SupportLevel | null = null;
+          let nextMemo = "";
+
+          if (isEssay) {
+            nextMemo = "NOT_SUPPORTED_FOR_ESSAY_ADMISSION";
+          } else if (isComprehensive) {
+            if (!latestHakjongSubmission) {
+              nextMemo = "NO_COMPLETED_HAKJONG_SUBMISSION";
+            } else if (!matchedComprehensiveRatio) {
+              nextMemo = "NO_MATCHED_COMPREHENSIVE_RATIO";
+            } else if (runtimeComprehensiveTotalScore == null) {
+              nextMemo = `COMPREHENSIVE_RATIO:${matchedComprehensiveRatio.id}:EMPTY_OR_ZERO_SCORE`;
+            } else {
+              nextConvertedScore = runtimeComprehensiveTotalScore;
+              nextSupportLevel = getComprehensiveSupportLevelFromTotalScore(
+                runtimeComprehensiveTotalScore,
+              );
+              nextMemo = `COMPREHENSIVE_RATIO:${matchedComprehensiveRatio.id}`;
+            }
+          } else if (!isSchoolRecord) {
+            nextMemo = "NOT_SUPPORTED_FOR_THIS_ADMISSION_TYPE";
+          } else if (!lockedSubmission || lockedSubmission.grades.length === 0) {
+            nextMemo = "NO_LOCKED_STUDENT_RECORD";
+
+            console.log("[admissions detail] no locked submission", {
+              admissionResultId: row.id,
+              userId: user.id,
+            });
+          } else if (!matchedRule) {
+            nextMemo = "NO_ACTIVE_UNIVERSITY_CONVERSION_RULE";
+
+            console.log("[admissions detail] no matched rule", {
+              admissionResultId: row.id,
+              userId: user.id,
+              targetScope,
+              ruleCandidateCount: ruleCandidates.length,
+              ruleCandidates: ruleCandidates.map((rule) => ({
+                id: rule.id,
+                region: rule.region,
+                university: rule.university,
+                admissionType: rule.admissionType,
+                admissionName: rule.admissionName,
+                track: rule.track,
+                collegeName: rule.collegeName,
+                recruitmentUnit: rule.recruitmentUnit,
+              })),
+            });
+          } else if (!isRulePayloadObject(matchedRule.rawPayload)) {
+            nextMemo = "INVALID_RULE_PAYLOAD";
+
+            console.log("[admissions detail] invalid rule payload", {
+              admissionResultId: row.id,
+              userId: user.id,
+              ruleId: matchedRule.id,
+              payloadType: typeof matchedRule.rawPayload,
+              isArray: Array.isArray(matchedRule.rawPayload),
+              payloadPreview: matchedRule.rawPayload,
+            });
+          } else {
+            const attendanceInput = mapAttendanceToCalculationInput(attendance);
+            const scoreRows = lockedSubmission.grades.map(
+              mapStudentGradeToCalculationRow,
+            );
+            const hydratedPayload = await hydrateRulePayloadWithStoredScoreTable(
+              matchedRule.id,
+              matchedRule.rawPayload,
+            );
+
+            console.log("[admissions detail] calculation input", {
+              admissionResultId: row.id,
+              userId: user.id,
+              ruleId: matchedRule.id,
+              scoreRowCount: scoreRows.length,
+              attendanceInput,
+              firstScoreRow: scoreRows[0] ?? null,
+            });
+
+            const summary = calculateUniversityConversionSummaryFromTestSet({
+              payload: hydratedPayload,
+              scoreRows,
+              attendance: attendanceInput,
+            });
+
+            const summaryRecord = summary as Record<string, unknown>;
+
+            nextConvertedScore = extractCalculatedScore(summary);
+            nextMemo = `RULE:${matchedRule.id}:${UNIVERSITY_CONVERSION_ANALYSIS_CACHE_VERSION}`;
+
+            console.log("[admissions detail] calculated summary", {
+              admissionResultId: row.id,
+              userId: user.id,
+              ruleId: matchedRule.id,
+              extractedScore: nextConvertedScore,
+              finalScore: summaryRecord.finalScore ?? null,
+              convertedScore: summaryRecord.convertedScore ?? null,
+              totalScore: summaryRecord.totalScore ?? null,
+              summary,
+            });
+          }
+
+          console.log("[admissions detail] upsert payload", {
+            admissionResultId: row.id,
+            userId: user.id,
+            nextConvertedScore,
+            nextSupportLevel,
+            nextMemo,
+          });
+
+          effectiveAnalysis = await db.studentAdmissionAnalysisResult.upsert({
+            where: {
+              userId_admissionResultId: {
+                userId: user.id,
+                admissionResultId: row.id,
+              },
+            },
+            update: {
+              convertedScore: nextConvertedScore,
+              ...(isComprehensive ? { supportLevel: nextSupportLevel } : {}),
+              calculatedAt: new Date(),
+              calculationMemo: nextMemo,
+            },
+            create: {
+              userId: user.id,
+              admissionResultId: row.id,
+              convertedScore: nextConvertedScore,
+              supportLevel: isComprehensive ? nextSupportLevel : null,
+              calculatedAt: new Date(),
+              calculationMemo: nextMemo,
             },
             select: {
-              id: true,
+              convertedScore: true,
+              supportLevel: true,
+              calculatedAt: true,
+              calculationMemo: true,
             },
           });
-        } catch (error) {
-          console.error(
-            "[student/admissions/search/[id]] entitlement lookup error:",
-            error,
-          );
+
+          console.log("[admissions detail] effective analysis after upsert", {
+            admissionResultId: row.id,
+            userId: user.id,
+            effectiveAnalysis,
+          });
+        } else {
+          console.log("[admissions detail] cache fresh", {
+            admissionResultId: row.id,
+            userId: user.id,
+            calculatedAt: cachedAnalysis?.calculatedAt ?? null,
+            calculationMemo: cachedAnalysis?.calculationMemo ?? null,
+            convertedScore: cachedAnalysis?.convertedScore ?? null,
+          });
         }
 
-        premiumLocked = !entitlement;
-
-        if (entitlement) {
+        if (isEssay) {
+          convertedScoreDisplay = "없음";
+          supportLevelDisplay = "-";
+        } else if (isComprehensive) {
+          const displayedScore =
+            runtimeComprehensiveTotalScore ?? effectiveAnalysis?.convertedScore ?? null;
+          const displayedSupportLevel =
+            effectiveAnalysis?.supportLevel ??
+            getComprehensiveSupportLevelFromTotalScore(displayedScore);
+          convertedScoreDisplay = displayedScore != null ? displayedScore.toFixed(2) : "-";
+          supportLevelDisplay = displayedSupportLevel
+            ? getSupportLevelLabel(displayedSupportLevel)
+            : "-";
+        } else if (isSchoolRecord) {
+          convertedScoreDisplay = toFixedScore(effectiveAnalysis?.convertedScore);
+          supportLevelDisplay = effectiveAnalysis?.supportLevel
+            ? getSupportLevelLabel(effectiveAnalysis.supportLevel)
+            : "-";
+        } else {
           convertedScoreDisplay = "-";
           supportLevelDisplay = "-";
-
-          try {
-            const [cachedAnalysis, savedItem] = await Promise.all([
-db.studentAdmissionAnalysisResult.findUnique({
-  where: {
-    userId_admissionResultId: {
-      userId: currentUser.id,
-      admissionResultId: row.id,
-    },
-  },
-  select: {
-    convertedScore: true,
-    supportLevel: true,
-    calculatedAt: true,
-    calculationMemo: true,
-  },
-}),
-              db.studentSavedRecruitmentUnit.findUnique({
-                where: {
-                  userId_admissionResultId: {
-                    userId: currentUser.id,
-                    admissionResultId: row.id,
-                  },
-                },
-                select: {
-                  id: true,
-                },
-              }),
-            ]);
-
-            saved = Boolean(savedItem);
-            effectiveAnalysis = cachedAnalysis;
-
-            convertedScoreDisplay =
-              isComprehensiveAdmission(admissionType, admissionName) &&
-              toNumber(effectiveAnalysis?.comprehensiveTotalScore) != null
-                ? toFixedScore(toNumber(effectiveAnalysis?.comprehensiveTotalScore))
-                : toFixedScore(effectiveAnalysis?.convertedScore);
-
-            supportLevelDisplay = effectiveAnalysis?.supportLevel
-              ? getSupportLevelLabel(effectiveAnalysis.supportLevel)
-              : "-";
-          } catch (error) {
-            console.error(
-              "[student/admissions/search/[id]] premium enrichment error:",
-              error,
-            );
-          }
         }
-      } catch (error) {
-        console.error(
-          "[student/admissions/search/[id]] premium block fatal error:",
-          error,
-        );
       }
     }
 
@@ -1737,23 +2499,12 @@ db.studentAdmissionAnalysisResult.findUnique({
       premiumLocked,
       admissionType,
       admissionName,
-      storedAnalysis: effectiveAnalysis,
     });
-    console.log("[admissions detail] comprehensive chart", comprehensiveCompetencyChart);
-
     const scoreTrendChart =
       isComprehensiveAdmission(admissionType, admissionName) &&
       comprehensiveCompetencyChart
         ? buildComprehensiveScoreTrendChart(comprehensiveCompetencyChart)
         : baseCharts.scoreTrend;
-    const comprehensiveTotalScore = getComprehensiveCompetencyTotalScore(
-      comprehensiveCompetencyChart,
-      effectiveAnalysis,
-    );
-    const scoreDisplayValue =
-      !premiumLocked && comprehensiveTotalScore != null
-        ? comprehensiveTotalScore.toFixed(2)
-        : convertedScoreDisplay;
 
     const item: DetailItem = {
       id: row.id,
@@ -1772,7 +2523,22 @@ db.studentAdmissionAnalysisResult.findUnique({
         raw: row.currentHeadcountRaw,
         display: toDisplayText(row.currentHeadcountRaw),
       },
-      summaryFields: buildSummaryFields(row),
+      summaryFields: buildSummaryFields({
+        admissionMethod: row.admissionMethod,
+        studentRecordReflection: row.studentRecordReflection,
+        minimumAcademicRequirement: row.minimumAcademicRequirement,
+        applicationPeriod: row.applicationPeriod,
+        firstRoundAnnouncement: row.firstRoundAnnouncement,
+        interviewOrEssayDate: row.interviewOrEssayDate,
+        finalAnnouncement: row.finalAnnouncement,
+        admissionSpecialNotes: row.admissionSpecialNotes,
+        comprehensiveTotalScoreDisplay:
+          isComprehensiveAdmission(admissionType, admissionName) && !premiumLocked
+            ? comprehensiveCompetencyChart?.totalScore != null
+              ? `${comprehensiveCompetencyChart.totalScore.toFixed(2)} / ${DOMAIN_CONVERTED_MAX_SCORE}`
+              : "-"
+            : undefined,
+      }),
       yearTable: {
         columns: [
           "학년도",
@@ -1801,7 +2567,7 @@ db.studentAdmissionAnalysisResult.findUnique({
         items: [
           {
             label: "내성적",
-            description: premiumLocked ? "결제 후 이용 가능" : scoreDisplayValue,
+            description: premiumLocked ? "결제 후 이용 가능" : convertedScoreDisplay,
             locked: premiumLocked,
           },
           {

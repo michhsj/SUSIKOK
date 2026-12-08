@@ -1,9 +1,12 @@
+//src\app\admin\university-conversion\active-rules\page.tsx
 "use client";
 
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 type RuleStatus = "active" | "inactive" | "draft" | "review_requested";
+
+const PAGE_SIZE = 10;
 
 type RuleListItem = {
   id: string;
@@ -15,11 +18,14 @@ type RuleListItem = {
   collegeName?: string;
   recruitmentUnit?: string;
   status: RuleStatus;
+  createdAtRaw: string;
+  updatedAtRaw: string;
   updatedAt: string;
   calculatedFinalScore: number | null;
 };
 
 type ActiveRuleApiRow = {
+  id?: string;
   ruleId: string;
   ruleGroupKey: string;
   version: number;
@@ -52,12 +58,18 @@ type ActiveRulesApiResponse = {
     total: number;
     rows: ActiveRuleApiRow[];
   };
+  total?: number;
+  rows?: ActiveRuleApiRow[];
 };
 
 type DeleteRuleApiResponse = {
   success: boolean;
   message?: string;
 };
+
+function resolveRuleId(row: { id?: string; ruleId?: string }) {
+  return row.id?.trim() || row.ruleId?.trim() || "";
+}
 
 function buildEditHref(rule: RuleListItem) {
   const params = new URLSearchParams({
@@ -90,11 +102,11 @@ function formatDateTime(value: string) {
     return value;
   }
 
-  return new Intl.DateTimeFormat("ko-KR", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}.${month}.${day}`;
 }
 
 function formatTestScore(value: number | null) {
@@ -107,7 +119,7 @@ function formatTestScore(value: number | null) {
 
 function mapApiRowToRuleListItem(row: ActiveRuleApiRow): RuleListItem {
   return {
-    id: row.ruleId,
+    id: resolveRuleId(row),
     region: row.region,
     university: row.university,
     admissionType: row.admissionType,
@@ -116,9 +128,25 @@ function mapApiRowToRuleListItem(row: ActiveRuleApiRow): RuleListItem {
     collegeName: row.collegeName || undefined,
     recruitmentUnit: row.recruitmentUnit || undefined,
     status: row.status,
+    createdAtRaw: row.createdAt,
+    updatedAtRaw: row.updatedAt,
     updatedAt: formatDateTime(row.updatedAt),
     calculatedFinalScore: row.calculatedFinalScore,
   };
+}
+
+function getStatusLabel(status: RuleStatus) {
+  if (status === "active") return "활성";
+  if (status === "inactive") return "비활성";
+  if (status === "review_requested") return "검수요청";
+  return "임시저장";
+}
+
+function getStatusToneClass(status: RuleStatus) {
+  if (status === "active") return "text-emerald-700";
+  if (status === "inactive") return "text-slate-600";
+  if (status === "review_requested") return "text-amber-700";
+  return "text-blue-700";
 }
 
 function PageShell({ children }: { children: ReactNode }) {
@@ -204,6 +232,52 @@ function TextField({
   );
 }
 
+function PaginationButton({
+  children,
+  disabled,
+  onClick,
+}: {
+  children: ReactNode;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={`inline-flex h-10 items-center rounded-full px-4 text-sm font-semibold transition ${
+        disabled
+          ? "cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400"
+          : "border border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function SingleLineCell({
+  value,
+  strong = false,
+  className = "",
+}: {
+  value: string;
+  strong?: boolean;
+  className?: string;
+}) {
+  return (
+    <div
+      title={value}
+      className={`min-w-0 truncate whitespace-nowrap text-sm ${
+        strong ? "font-semibold text-slate-900" : "text-slate-700"
+      } ${className}`}
+    >
+      {value || "-"}
+    </div>
+  );
+}
+
 export default function ActiveRulesPage() {
   const [keyword, setKeyword] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | RuleStatus>("all");
@@ -211,6 +285,7 @@ export default function ActiveRulesPage() {
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [deletingRuleId, setDeletingRuleId] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
     let mounted = true;
@@ -225,6 +300,10 @@ export default function ActiveRulesPage() {
           {
             method: "GET",
             cache: "no-store",
+            headers: {
+              "Cache-Control": "no-cache",
+              Pragma: "no-cache",
+            },
           }
         );
 
@@ -236,7 +315,16 @@ export default function ActiveRulesPage() {
 
         if (!mounted) return;
 
-        const rows = (json.data?.rows ?? []).map(mapApiRowToRuleListItem);
+        const apiRows = Array.isArray(json.data?.rows)
+          ? json.data!.rows
+          : Array.isArray(json.rows)
+          ? json.rows
+          : [];
+
+        const rows = apiRows
+          .map(mapApiRowToRuleListItem)
+          .filter((row) => row.id.length > 0);
+
         setRules(rows);
       } catch (error) {
         if (!mounted) return;
@@ -253,30 +341,86 @@ export default function ActiveRulesPage() {
       }
     }
 
-    loadActiveRules();
+    void loadActiveRules();
+
+    const handleFocus = () => {
+      void loadActiveRules();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void loadActiveRules();
+      }
+    };
+
+    window.addEventListener("focus", handleFocus);
+    window.addEventListener("pageshow", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       mounted = false;
+      window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("pageshow", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, []);
 
   const filteredRules = useMemo(() => {
-    return rules.filter((row) => {
-      const normalizedKeyword = keyword.trim();
+    const normalizedKeyword = keyword.trim();
 
-      const matchesKeyword =
-        !normalizedKeyword ||
-        row.university.includes(normalizedKeyword) ||
-        row.admissionType.includes(normalizedKeyword) ||
-        row.admissionName.includes(normalizedKeyword) ||
-        row.track.includes(normalizedKeyword);
+    return [...rules]
+      .sort((a, b) => {
+        const updatedAtDiff =
+          new Date(b.updatedAtRaw).getTime() - new Date(a.updatedAtRaw).getTime();
 
-      const matchesStatus =
-        statusFilter === "all" ? true : row.status === statusFilter;
+        if (updatedAtDiff !== 0) {
+          return updatedAtDiff;
+        }
 
-      return matchesKeyword && matchesStatus;
-    });
+        return new Date(b.createdAtRaw).getTime() - new Date(a.createdAtRaw).getTime();
+      })
+      .filter((row) => {
+        const matchesKeyword =
+          !normalizedKeyword ||
+          row.university.includes(normalizedKeyword) ||
+          row.admissionType.includes(normalizedKeyword) ||
+          row.admissionName.includes(normalizedKeyword) ||
+          row.track.includes(normalizedKeyword) ||
+          (row.collegeName ?? "").includes(normalizedKeyword) ||
+          (row.recruitmentUnit ?? "").includes(normalizedKeyword) ||
+          row.id.includes(normalizedKeyword);
+
+        const matchesStatus =
+          statusFilter === "all" ? true : row.status === statusFilter;
+
+        return matchesKeyword && matchesStatus;
+      });
   }, [keyword, rules, statusFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [keyword, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRules.length / PAGE_SIZE));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+
+  useEffect(() => {
+    if (currentPage !== safeCurrentPage) {
+      setCurrentPage(safeCurrentPage);
+    }
+  }, [currentPage, safeCurrentPage]);
+
+  const paginatedRules = useMemo(() => {
+    const startIndex = (safeCurrentPage - 1) * PAGE_SIZE;
+    return filteredRules.slice(startIndex, startIndex + PAGE_SIZE);
+  }, [filteredRules, safeCurrentPage]);
+
+  const startItemNumber =
+    filteredRules.length === 0 ? 0 : (safeCurrentPage - 1) * PAGE_SIZE + 1;
+  const endItemNumber =
+    filteredRules.length === 0
+      ? 0
+      : Math.min(safeCurrentPage * PAGE_SIZE, filteredRules.length);
 
   const activeCount = rules.filter((row) => row.status === "active").length;
   const inactiveCount = rules.filter((row) => row.status === "inactive").length;
@@ -378,7 +522,7 @@ export default function ActiveRulesPage() {
           <TextField
             value={keyword}
             onChange={setKeyword}
-            placeholder="대학명, 전형유형, 전형명, 계열 검색"
+            placeholder="대학명, 전형유형, 전형명, 계열, 단과대학, 모집단위 검색"
           />
 
           <select
@@ -397,105 +541,148 @@ export default function ActiveRulesPage() {
 
       <SectionCard
         title="활성 규칙 목록"
-        description="수정 버튼을 누르면 해당 규칙의 대상 정보를 환산규칙 작성 페이지로 전달합니다. 테스트 성적은 각 규칙 저장 시 계산된 최종 환산점수입니다."
-      >
-        <div className="overflow-x-auto">
-          <div className="min-w-[1420px]">
-            <div className="grid grid-cols-[100px_120px_180px_160px_200px_120px_110px_140px_140px_120px] gap-3 rounded-[20px] border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-700">
-              <div>수정</div>
-              <div>지역</div>
-              <div>대학명</div>
-              <div>전형유형</div>
-              <div>전형명</div>
-              <div>계열</div>
-              <div>상태</div>
-              <div>수정일</div>
-              <div>테스트 성적</div>
-              <div>규칙 삭제</div>
+        description="규칙 1건을 1줄로 표시하고, 단과대학과 모집단위도 한 줄 안에서 함께 확인할 수 있도록 구성했습니다."
+        right={
+          !loading && !errorMessage && filteredRules.length > 0 ? (
+            <div className="text-sm font-medium text-slate-500">
+              {startItemNumber}-{endItemNumber} / 총 {filteredRules.length}건
             </div>
+          ) : null
+        }
+      >
+        <div className="space-y-2">
+          <div className="grid grid-cols-[76px_minmax(0,2.1fr)_minmax(0,2.4fr)_minmax(0,2fr)_minmax(0,1.5fr)_96px] gap-2 rounded-[18px] border border-slate-200 bg-slate-50 px-3 py-3 text-[13px] font-semibold text-slate-700">
+            <div className="whitespace-nowrap">수정</div>
+            <div className="truncate whitespace-nowrap">대학 / 지역</div>
+            <div className="truncate whitespace-nowrap">전형 정보</div>
+            <div className="truncate whitespace-nowrap">단과대학 / 모집단위</div>
+            <div className="truncate whitespace-nowrap">상태 / 수정일 / 점수</div>
+            <div className="whitespace-nowrap">삭제</div>
+          </div>
 
-            {loading ? (
-              <div className="mt-4 rounded-[24px] border border-slate-200 bg-white px-6 py-10 text-center text-sm font-medium text-slate-500">
-                활성 규칙 목록을 불러오는 중입니다.
+          {loading ? (
+            <div className="rounded-[20px] border border-slate-200 bg-white px-6 py-10 text-center text-sm font-medium text-slate-500">
+              활성 규칙 목록을 불러오는 중입니다.
+            </div>
+          ) : errorMessage ? (
+            <div className="rounded-[20px] border border-rose-200 bg-rose-50 px-6 py-10 text-center">
+              <div className="text-base font-semibold text-rose-700">
+                활성 규칙 목록을 불러오지 못했습니다.
               </div>
-            ) : errorMessage ? (
-              <div className="mt-4 rounded-[24px] border border-rose-200 bg-rose-50 px-6 py-10 text-center">
-                <div className="text-base font-semibold text-rose-700">
-                  활성 규칙 목록을 불러오지 못했습니다.
-                </div>
-                <p className="mt-2 text-sm leading-6 text-rose-600">
-                  {errorMessage}
-                </p>
+              <p className="mt-2 text-sm leading-6 text-rose-600">
+                {errorMessage}
+              </p>
+            </div>
+          ) : filteredRules.length === 0 ? (
+            <div className="rounded-[20px] border border-dashed border-slate-300 bg-white px-6 py-10 text-center">
+              <div className="text-base font-semibold text-slate-800">
+                현재 표시할 활성 규칙이 없습니다.
               </div>
-            ) : filteredRules.length === 0 ? (
-              <div className="mt-4 rounded-[24px] border border-dashed border-slate-300 bg-white px-6 py-10 text-center">
-                <div className="text-base font-semibold text-slate-800">
-                  현재 표시할 활성 규칙이 없습니다.
-                </div>
-                <p className="mt-2 text-sm leading-6 text-slate-500">
-                  저장된 활성 규칙이 없거나, 현재 검색 조건에 맞는 결과가 없습니다.
-                </p>
-              </div>
-            ) : (
-              <div className="mt-3 space-y-3">
-                {filteredRules.map((row) => (
+              <p className="mt-2 text-sm leading-6 text-slate-500">
+                저장된 활성 규칙이 없거나, 현재 검색 조건에 맞는 결과가 없습니다.
+              </p>
+            </div>
+          ) : (
+            <>
+              {paginatedRules.map((row) => {
+                const universityRegionText = `${row.university} · ${row.region || "-"}`;
+                const admissionInfoText = `${row.admissionType || "-"} · ${
+                  row.admissionName || "-"
+                } · ${row.track || "-"}`;
+                const collegeRecruitmentText = `${row.collegeName || "-"} · ${
+                  row.recruitmentUnit || "-"
+                }`;
+                const statusSummaryText = `${getStatusLabel(row.status)} · ${
+                  row.updatedAt || "-"
+                } · ${formatTestScore(row.calculatedFinalScore)}`;
+
+                return (
                   <div
                     key={row.id}
-                    className="grid grid-cols-[100px_120px_180px_160px_200px_120px_110px_140px_140px_120px] gap-3 rounded-[20px] border border-slate-200 bg-white px-4 py-4 text-sm text-slate-700"
+                    className="grid grid-cols-[76px_minmax(0,2.1fr)_minmax(0,2.4fr)_minmax(0,2fr)_minmax(0,1.5fr)_96px] items-center gap-2 rounded-[18px] border border-slate-200 bg-white px-3 py-3 text-[13px]"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <Link
                         href={buildEditHref(row)}
-                        className="inline-flex h-9 items-center justify-center rounded-full border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
+                        className="inline-flex h-8 items-center justify-center rounded-full border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
                       >
                         수정
                       </Link>
                     </div>
-                    <div>{row.region}</div>
-                    <div className="font-semibold text-slate-900">{row.university}</div>
-                    <div>{row.admissionType}</div>
-                    <div>{row.admissionName}</div>
-                    <div>{row.track}</div>
-                    <div>
-                      <ActionChip
-                        tone={
-                          row.status === "active"
-                            ? "emerald"
-                            : row.status === "review_requested"
-                            ? "amber"
-                            : row.status === "draft"
-                            ? "blue"
-                            : "slate"
-                        }
+
+                    <SingleLineCell value={universityRegionText} strong />
+
+                    <SingleLineCell value={admissionInfoText} />
+
+                    <SingleLineCell value={collegeRecruitmentText} />
+
+                    <div
+                      title={statusSummaryText}
+                      className="min-w-0 truncate whitespace-nowrap text-sm text-slate-700"
+                    >
+                      <span
+                        className={`font-semibold ${getStatusToneClass(row.status)}`}
                       >
-                        {row.status === "active"
-                          ? "활성"
-                          : row.status === "inactive"
-                          ? "비활성"
-                          : row.status === "review_requested"
-                          ? "검수요청"
-                          : "임시저장"}
-                      </ActionChip>
+                        {getStatusLabel(row.status)}
+                      </span>
+                      <span className="text-slate-300"> · </span>
+                      <span>{row.updatedAt || "-"}</span>
+                      <span className="text-slate-300"> · </span>
+                      <span className="font-semibold text-slate-900">
+                        {formatTestScore(row.calculatedFinalScore)}
+                      </span>
                     </div>
-                    <div>{row.updatedAt}</div>
-                    <div className="font-semibold text-slate-900">
-                      {formatTestScore(row.calculatedFinalScore)}
-                    </div>
-                    <div>
+
+                    <div className="min-w-0">
                       <button
                         type="button"
                         onClick={() => handleDeleteRule(row)}
                         disabled={deletingRuleId === row.id}
-                        className="inline-flex h-9 items-center justify-center rounded-full border border-rose-300 bg-white px-4 text-xs font-semibold text-rose-700 transition hover:border-rose-400 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
+                        className="inline-flex h-8 items-center justify-center rounded-full border border-rose-300 bg-white px-3 text-xs font-semibold text-rose-700 transition hover:border-rose-400 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
                       >
-                        {deletingRuleId === row.id ? "삭제 중..." : "규칙 삭제"}
+                        {deletingRuleId === row.id ? "삭제중" : "삭제"}
                       </button>
                     </div>
                   </div>
-                ))}
+                );
+              })}
+
+              <div className="mt-5 flex flex-col gap-3 border-t border-slate-200 pt-5 md:flex-row md:items-center md:justify-between">
+                <div className="text-sm text-slate-500">
+                  페이지 {safeCurrentPage} / {totalPages}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <PaginationButton
+                    disabled={safeCurrentPage === 1}
+                    onClick={() => setCurrentPage(1)}
+                  >
+                    처음
+                  </PaginationButton>
+                  <PaginationButton
+                    disabled={safeCurrentPage === 1}
+                    onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                  >
+                    이전
+                  </PaginationButton>
+                  <PaginationButton
+                    disabled={safeCurrentPage === totalPages}
+                    onClick={() =>
+                      setCurrentPage((prev) => Math.min(totalPages, prev + 1))
+                    }
+                  >
+                    다음
+                  </PaginationButton>
+                  <PaginationButton
+                    disabled={safeCurrentPage === totalPages}
+                    onClick={() => setCurrentPage(totalPages)}
+                  >
+                    마지막
+                  </PaginationButton>
+                </div>
               </div>
-            )}
-          </div>
+            </>
+          )}
         </div>
       </SectionCard>
     </PageShell>

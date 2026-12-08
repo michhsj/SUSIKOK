@@ -10,8 +10,10 @@ import HomePopupLayer from "@/components/home/HomePopupLayer";
 
 type HomePopupRecord = {
   id: string;
+  title: string;
   enabled: boolean;
   imageUrl: string | null;
+  linkUrl: string | null;
   width: number;
   height: number;
   positionX: number;
@@ -24,8 +26,10 @@ type HomePopupRecord = {
 
 type HomePopupSelect = {
   id?: boolean;
+  title?: boolean;
   enabled?: boolean;
   imageUrl?: boolean;
+  linkUrl?: boolean;
   width?: boolean;
   height?: boolean;
   positionX?: boolean;
@@ -66,8 +70,10 @@ function getHomePopupDelegate(): HomePopupDelegate | null {
 
 type HomePopupViewItem = {
   id: string;
+  title: string;
   enabled: boolean;
   imageUrl: string;
+  linkUrl: string | null;
   width: number;
   height: number;
   positionX: number;
@@ -100,8 +106,10 @@ export default async function HomePage() {
         ],
         select: {
           id: true,
+          title: true,
           enabled: true,
           imageUrl: true,
+          linkUrl: true,
           width: true,
           height: true,
           positionX: true,
@@ -123,8 +131,10 @@ export default async function HomePage() {
         )
         .map((popup) => ({
           id: popup.id,
+          title: popup.title,
           enabled: popup.enabled,
           imageUrl: popup.imageUrl,
+          linkUrl: popup.linkUrl,
           width: popup.width,
           height: popup.height,
           positionX: popup.positionX,

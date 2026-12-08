@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-export type HomePopupItem = {
+type HomePopupViewItem = {
   id: string;
+  title: string;
   enabled: boolean;
   imageUrl: string;
+  linkUrl: string | null;
   width: number;
   height: number;
   positionX: number;
@@ -16,111 +18,168 @@ export type HomePopupItem = {
 };
 
 type HomePopupLayerProps = {
-  popups: HomePopupItem[];
+  popups: HomePopupViewItem[];
 };
 
-function getTodayString() {
+const STORAGE_KEY_PREFIX = "home-popup-hide-until:";
+
+function getStorageKey(id: string) {
+  return `${STORAGE_KEY_PREFIX}${id}`;
+}
+
+function getEndOfTodayTimestamp() {
   const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  const end = new Date(now);
+  end.setHours(23, 59, 59, 999);
+  return end.getTime();
 }
 
-function getRuntimeKey(popup: HomePopupItem) {
-  return `${popup.id}:${popup.updatedAt}`;
+function isHiddenPopup(id: string) {
+  if (typeof window === "undefined") return false;
+
+  const storedValue = window.localStorage.getItem(getStorageKey(id));
+  if (!storedValue) return false;
+
+  const expiresAt = Number(storedValue);
+  if (!Number.isFinite(expiresAt)) {
+    window.localStorage.removeItem(getStorageKey(id));
+    return false;
+  }
+
+  if (Date.now() > expiresAt) {
+    window.localStorage.removeItem(getStorageKey(id));
+    return false;
+  }
+
+  return true;
 }
 
-function getHideTodayStorageKey(popup: HomePopupItem) {
-  return `home-popup-hide:${popup.id}:${popup.updatedAt}:${getTodayString()}`;
+function normalizePopupLinkUrl(linkUrl: string | null) {
+  const trimmed = typeof linkUrl === "string" ? linkUrl.trim() : "";
+
+  if (!trimmed) {
+    return null;
+  }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+
+  if (trimmed.startsWith("//")) {
+    return `https:${trimmed}`;
+  }
+
+  if (trimmed.startsWith("/")) {
+    return trimmed;
+  }
+
+  return `https://${trimmed}`;
 }
 
 export default function HomePopupLayer({ popups }: HomePopupLayerProps) {
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [mounted, setMounted] = useState(false);
-  const [hiddenRuntimeKeys, setHiddenRuntimeKeys] = useState<string[]>([]);
 
   useEffect(() => {
-    const nextHiddenKeys: string[] = [];
-
-    for (const popup of popups) {
-      if (!popup.todayHideEnabled) continue;
-
-      const storageKey = getHideTodayStorageKey(popup);
-      const isHiddenToday = window.localStorage.getItem(storageKey) === "1";
-
-      if (isHiddenToday) {
-        nextHiddenKeys.push(getRuntimeKey(popup));
-      }
-    }
-
-    setHiddenRuntimeKeys(nextHiddenKeys);
     setMounted(true);
+    const nextHiddenIds = popups
+      .filter((popup) => isHiddenPopup(popup.id))
+      .map((popup) => popup.id);
+    setHiddenIds(nextHiddenIds);
   }, [popups]);
 
-  function hideForSession(runtimeKey: string) {
-    setHiddenRuntimeKeys((prev) => {
-      if (prev.includes(runtimeKey)) return prev;
-      return [...prev, runtimeKey];
-    });
-  }
-
-  function hideForToday(popup: HomePopupItem) {
-    const storageKey = getHideTodayStorageKey(popup);
-    window.localStorage.setItem(storageKey, "1");
-    hideForSession(getRuntimeKey(popup));
-  }
-
   const visiblePopups = useMemo(() => {
-    if (!mounted) return [];
+    return popups.filter((popup) => !hiddenIds.includes(popup.id));
+  }, [hiddenIds, popups]);
 
-    return popups.filter((popup) => {
-      const runtimeKey = getRuntimeKey(popup);
-      return !hiddenRuntimeKeys.includes(runtimeKey);
-    });
-  }, [mounted, popups, hiddenRuntimeKeys]);
+  function hidePopup(id: string) {
+    setHiddenIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  }
+
+  function handleHideToday(id: string) {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(
+        getStorageKey(id),
+        String(getEndOfTodayTimestamp())
+      );
+    }
+
+    hidePopup(id);
+  }
+
+  function handleOpenLink(linkUrl: string | null) {
+    if (typeof window === "undefined") {
+      return;
+    }
+
+    const normalizedLinkUrl = normalizePopupLinkUrl(linkUrl);
+
+    if (!normalizedLinkUrl) {
+      return;
+    }
+
+    window.open(normalizedLinkUrl, "_blank", "noopener,noreferrer");
+  }
 
   if (!mounted || visiblePopups.length === 0) {
     return null;
   }
 
   return (
-    <>
-      {visiblePopups.map((popup, index) => {
-        const runtimeKey = getRuntimeKey(popup);
+    <div className="pointer-events-none fixed inset-0 z-[120]">
+      {visiblePopups.map((popup) => {
+        const normalizedLinkUrl = normalizePopupLinkUrl(popup.linkUrl);
+        const hasLink = Boolean(normalizedLinkUrl);
 
         return (
-          <div
-            key={runtimeKey}
-            className="pointer-events-none fixed"
+          <section
+            key={popup.id}
+            className="pointer-events-auto fixed overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_20px_60px_rgba(15,23,42,0.24)]"
             style={{
-              left: popup.positionX,
               top: popup.positionY,
-              zIndex: 3000 + (visiblePopups.length - index),
+              left: popup.positionX,
+              width: popup.width,
+              height: popup.height,
             }}
+            aria-label={popup.title || "메인 팝업"}
           >
-            <div
-              className="pointer-events-auto overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.24)]"
-              style={{
-                width: popup.width,
-                height: popup.height,
-              }}
-            >
-              <div className="flex h-full flex-col">
-                <div className="min-h-0 flex-1 bg-white">
-                  <img
-                    src={popup.imageUrl}
-                    alt="메인 페이지 팝업"
-                    className="h-full w-full object-cover"
-                    draggable={false}
-                  />
-                </div>
+            <div className="flex items-center justify-end border-b border-slate-200 bg-slate-50 px-4 py-3">
+              <button
+                type="button"
+                onClick={() => hidePopup(popup.id)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-200 hover:text-slate-700"
+                aria-label={`${popup.title || "메인 팝업"} 닫기`}
+              >
+                ×
+              </button>
+            </div>
 
-                <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-white px-3 py-3">
+            <div className="flex h-[calc(100%-56px)] flex-col bg-white">
+              <button
+                type="button"
+                onClick={() => handleOpenLink(popup.linkUrl)}
+                disabled={!hasLink}
+                className={[
+                  "relative block w-full flex-1 overflow-hidden bg-white text-left",
+                  hasLink ? "cursor-pointer" : "cursor-default",
+                ].join(" ")}
+                aria-label={hasLink ? `${popup.title || "메인 팝업"} 링크 새 창 열기` : popup.title || "메인 팝업"}
+              >
+                <img
+                  src={popup.imageUrl}
+                  alt={popup.title || "메인 팝업 이미지"}
+                  className="absolute inset-0 h-full w-full object-cover object-center"
+                  style={{ imageRendering: "auto" }}
+                />
+              </button>
+
+              <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-white px-3 py-2">
+                <div className="flex items-center gap-2">
                   {popup.todayHideEnabled ? (
                     <button
                       type="button"
-                      onClick={() => hideForToday(popup)}
-                      className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
+                      onClick={() => handleHideToday(popup.id)}
+                      className="inline-flex h-8 items-center justify-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
                     >
                       오늘 하루 보지 않기
                     </button>
@@ -128,17 +187,17 @@ export default function HomePopupLayer({ popups }: HomePopupLayerProps) {
 
                   <button
                     type="button"
-                    onClick={() => hideForSession(runtimeKey)}
-                    className="inline-flex h-10 items-center justify-center rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white transition hover:bg-slate-800"
+                    onClick={() => hidePopup(popup.id)}
+                    className="inline-flex h-8 items-center justify-center rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white transition hover:bg-slate-700"
                   >
                     닫기
                   </button>
                 </div>
               </div>
             </div>
-          </div>
+          </section>
         );
       })}
-    </>
+    </div>
   );
 }

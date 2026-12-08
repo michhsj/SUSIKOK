@@ -3,6 +3,9 @@
 import Image from "next/image";
 import { useState } from "react";
 
+const UNIKOK_HOME_URL =
+  process.env.NEXT_PUBLIC_UNIKOK_HOME_URL?.trim() || "http://localhost:3000/";
+
 const navigationItems = [
   { label: "수시KOK 서비스 안내", href: "#service-overview" },
   { label: "추천합니다", href: "#target-users" },
@@ -41,7 +44,7 @@ export default function MainHeader() {
           {/* 왼쪽 로고 */}
           <div className="flex items-center">
             <a
-              href="/"
+              href={UNIKOK_HOME_URL}
               className="group inline-flex items-center"
               aria-label="UNIKOK 홈으로 이동"
               onClick={handleCloseMenu}
@@ -52,7 +55,7 @@ export default function MainHeader() {
                 width={220}
                 height={56}
                 priority
-                className="h-auto w-[150px] object-contain sm:w-[190px] lg:w-[220px]"
+                className="h-auto w-37.5 object-contain sm:w-47.5 lg:w-55"
               />
             </a>
           </div>
@@ -82,7 +85,7 @@ export default function MainHeader() {
             <a
               href="/signup"
               style={{ color: "#ffffff" }}
-              className="inline-flex h-11 items-center justify-center rounded-xl bg-gradient-to-r from-slate-900 to-blue-800 px-5 text-sm font-semibold text-white !text-white shadow-[0_12px_28px_rgba(15,23,42,0.18)] transition hover:from-slate-950 hover:to-blue-900"
+              className="inline-flex h-11 items-center justify-center rounded-xl bg-linear-to-r from-slate-900 to-blue-800 px-5 text-sm font-semibold text-white! shadow-[0_12px_28px_rgba(15,23,42,0.18)] transition hover:from-slate-950 hover:to-blue-900"
             >
               회원가입
             </a>
@@ -135,7 +138,7 @@ export default function MainHeader() {
                   href="/signup"
                   onClick={handleCloseMenu}
                   style={{ color: "#ffffff" }}
-                  className="inline-flex h-12 w-full items-center justify-center rounded-xl bg-gradient-to-r from-slate-900 to-blue-800 text-sm font-semibold text-white !text-white shadow-[0_12px_28px_rgba(15,23,42,0.18)] transition hover:from-slate-950 hover:to-blue-900"
+                  className="inline-flex h-12 w-full items-center justify-center rounded-xl bg-linear-to-r from-slate-900 to-blue-800 text-sm font-semibold text-white! shadow-[0_12px_28px_rgba(15,23,42,0.18)] transition hover:from-slate-950 hover:to-blue-900"
                 >
                   회원가입
                 </a>

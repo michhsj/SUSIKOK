@@ -1,4 +1,3 @@
-//src\app\api\student-records\excel\route.ts
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import {
@@ -27,6 +26,8 @@ type ExcelGradeRowInput = {
   achievementARatio?: unknown;
   achievementBRatio?: unknown;
   achievementCRatio?: unknown;
+  achievementDRatio?: unknown;
+  achievementERatio?: unknown;
 };
 
 type NormalizedExcelGradeRow = {
@@ -44,6 +45,8 @@ type NormalizedExcelGradeRow = {
   achievementARatio: string;
   achievementBRatio: string;
   achievementCRatio: string;
+  achievementDRatio: string;
+  achievementERatio: string;
 };
 
 type ParsedExcelGradeRow = {
@@ -63,6 +66,8 @@ type ParsedExcelGradeRow = {
   achievementARatio: number | null;
   achievementBRatio: number | null;
   achievementCRatio: number | null;
+  achievementDRatio: number | null;
+  achievementERatio: number | null;
 };
 
 function toTrimmedString(value: unknown) {
@@ -236,6 +241,16 @@ export async function GET() {
           grade.achievementCRatio === undefined
             ? ""
             : String(grade.achievementCRatio),
+        achievementDRatio:
+          grade.achievementDRatio === null ||
+          grade.achievementDRatio === undefined
+            ? ""
+            : String(grade.achievementDRatio),
+        achievementERatio:
+          grade.achievementERatio === null ||
+          grade.achievementERatio === undefined
+            ? ""
+            : String(grade.achievementERatio),
       })),
     });
   } catch (err) {
@@ -286,6 +301,8 @@ export async function POST(request: Request) {
           achievementARatio: toTrimmedString(row?.achievementARatio),
           achievementBRatio: toTrimmedString(row?.achievementBRatio),
           achievementCRatio: toTrimmedString(row?.achievementCRatio),
+          achievementDRatio: toTrimmedString(row?.achievementDRatio),
+          achievementERatio: toTrimmedString(row?.achievementERatio),
         })
       )
       .filter((row: NormalizedExcelGradeRow) =>
@@ -435,6 +452,34 @@ export async function POST(request: Request) {
           );
         }
 
+        const achievementDRatio = row.achievementDRatio
+          ? parseNumberValue(row.achievementDRatio)
+          : null;
+        if (
+          row.achievementDRatio &&
+          (achievementDRatio === null ||
+            achievementDRatio < 0 ||
+            achievementDRatio > 100)
+        ) {
+          throw new Error(
+            `${rowNumber}번째 행의 D비율은 0~100 사이 숫자여야 합니다.`
+          );
+        }
+
+        const achievementERatio = row.achievementERatio
+          ? parseNumberValue(row.achievementERatio)
+          : null;
+        if (
+          row.achievementERatio &&
+          (achievementERatio === null ||
+            achievementERatio < 0 ||
+            achievementERatio > 100)
+        ) {
+          throw new Error(
+            `${rowNumber}번째 행의 E비율은 0~100 사이 숫자여야 합니다.`
+          );
+        }
+
         return {
           academicTermLabel: row.academicTerm,
           ...academicTerm,
@@ -454,6 +499,8 @@ export async function POST(request: Request) {
           achievementARatio,
           achievementBRatio,
           achievementCRatio,
+          achievementDRatio,
+          achievementERatio,
         };
       }
     );
@@ -570,6 +617,8 @@ export async function POST(request: Request) {
           achievementARatio: row.achievementARatio,
           achievementBRatio: row.achievementBRatio,
           achievementCRatio: row.achievementCRatio,
+          achievementDRatio: row.achievementDRatio,
+          achievementERatio: row.achievementERatio,
         })),
       });
 

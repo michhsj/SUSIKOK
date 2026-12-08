@@ -11,6 +11,9 @@ import {
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 type SearchParams = {
   q?: string;
   grade?: string;
@@ -18,6 +21,8 @@ type SearchParams = {
   record?: string;
   page?: string;
 };
+
+type AdminStudentsPageSearchParams = SearchParams | Promise<SearchParams>;
 
 type CardTone = "blue" | "green" | "amber" | "pink";
 type PaymentSelectValue = "UNPAID" | "PAID" | "EXPIRED";
@@ -641,6 +646,14 @@ async function getStudentsPageData(searchParams?: SearchParams) {
   };
 }
 
+function buildStudentDetailHref(studentId: string) {
+  return `/admin/students/${encodeURIComponent(studentId)}`;
+}
+
+function buildStudentEditHref(studentId: string) {
+  return `/admin/students/${encodeURIComponent(studentId)}/edit`;
+}
+
 function buildPageHref(input: {
   q: string;
   grade: string;
@@ -659,14 +672,32 @@ function buildPageHref(input: {
   return `/admin/students?${params.toString()}`;
 }
 
+async function resolveAdminStudentsPageSearchParams(
+  searchParams?: AdminStudentsPageSearchParams
+) {
+  if (!searchParams) {
+    return undefined;
+  }
+
+  const resolved = await Promise.resolve(searchParams);
+
+  return {
+    q: typeof resolved?.q === "string" ? resolved.q.trim() : undefined,
+    grade: typeof resolved?.grade === "string" ? resolved.grade.trim() : undefined,
+    payment: typeof resolved?.payment === "string" ? resolved.payment.trim() : undefined,
+    record: typeof resolved?.record === "string" ? resolved.record.trim() : undefined,
+    page: typeof resolved?.page === "string" ? resolved.page.trim() : undefined,
+  } satisfies SearchParams;
+}
+
 export default async function AdminStudentsPage({
   searchParams,
 }: {
-  searchParams?: Promise<SearchParams>;
+  searchParams?: AdminStudentsPageSearchParams;
 }) {
   noStore();
 
-  const resolvedSearchParams = searchParams ? await searchParams : undefined;
+  const resolvedSearchParams = await resolveAdminStudentsPageSearchParams(searchParams);
   const data = await getStudentsPageData(resolvedSearchParams);
 
   return (
@@ -974,13 +1005,15 @@ export default async function AdminStudentsPage({
                         </div>
                         <div className="flex flex-wrap gap-2">
                           <Link
-                            href={`/admin/students/${student.id}`}
+                            href={buildStudentDetailHref(student.id)}
+                            prefetch={false}
                             className="inline-flex h-10 items-center justify-center rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
                           >
                             상세
                           </Link>
                           <Link
-                            href={`/admin/students/${student.id}/edit`}
+                            href={buildStudentEditHref(student.id)}
+                            prefetch={false}
                             className="inline-flex h-10 items-center justify-center rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
                           >
                             수정

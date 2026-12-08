@@ -11,6 +11,7 @@ type HomePopupRecord = {
   title: string;
   enabled: boolean;
   imageUrl: string | null;
+  linkUrl: string | null;
   width: number;
   height: number;
   positionX: number;
@@ -26,6 +27,7 @@ type HomePopupSelect = {
   title?: boolean;
   enabled?: boolean;
   imageUrl?: boolean;
+  linkUrl?: boolean;
   width?: boolean;
   height?: boolean;
   positionX?: boolean;
@@ -90,6 +92,7 @@ type HomePopupDelegate = {
       title: string;
       enabled: boolean;
       imageUrl: string | null;
+      linkUrl: string | null;
       width: number;
       height: number;
       positionX: number;
@@ -105,6 +108,7 @@ type HomePopupDelegate = {
       title?: string;
       enabled?: boolean;
       imageUrl?: string | null;
+      linkUrl?: string | null;
       width?: number;
       height?: number;
       positionX?: number;
@@ -130,6 +134,7 @@ const popupSelect = {
   title: true,
   enabled: true,
   imageUrl: true,
+  linkUrl: true,
   width: true,
   height: true,
   positionX: true,
@@ -154,6 +159,16 @@ function clampInt(
 
 function toStringValue(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
+}
+
+function normalizePopupLinkUrl(value: unknown): string | null {
+  const trimmed = toStringValue(value, "").trim();
+
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith("//")) return `https:${trimmed}`;
+  if (trimmed.startsWith("/")) return trimmed;
+  return `https://${trimmed}`;
 }
 
 async function verifyAdmin() {
@@ -284,11 +299,13 @@ export async function POST(req: NextRequest) {
 
     const title = toStringValue(body.title, "").trim() || "메인 팝업";
     const imageUrl = toStringValue(body.imageUrl, "").trim() || null;
+    const linkUrl = normalizePopupLinkUrl(body.linkUrl);
 
     const payload = {
       title,
       enabled: Boolean(body.enabled),
       imageUrl,
+      linkUrl,
       width: clampInt(body.width, 200, 1200, 420),
       height: clampInt(body.height, 200, 1400, 560),
       positionX: clampInt(body.positionX, 0, 3000, 24),

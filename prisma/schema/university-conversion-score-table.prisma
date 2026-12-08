@@ -1,0 +1,67 @@
+enum UniversityConversionScoreTableApplyMode {
+  NONE
+  INTEGRATED_AVERAGE_TO_BASE_SCORE
+}
+
+enum UniversityConversionScoreTableBaseColumn {
+  SCORE_1000
+  SCORE_700
+  SCORE_400
+  SCORE_200
+  SCORE_150
+}
+
+enum UniversityConversionScoreTableSourceMetric {
+  INTEGRATED_AVERAGE_SCORE
+  COMMON_SCORE
+}
+
+model UniversityConversionScoreTable {
+  id          String                                      @id @default(cuid())
+  code        String                                      @unique
+  name        String
+  description String?
+  sourceType  String                                      @default("excel")
+  isActive    Boolean                                     @default(true)
+  createdAt   DateTime                                    @default(now())
+  updatedAt   DateTime                                    @updatedAt
+  rows        UniversityConversionScoreTableRow[]
+  bindings    UniversityConversionRuleScoreTableBinding[]
+
+  @@index([isActive])
+}
+
+model UniversityConversionScoreTableRow {
+  id         String                          @id @default(cuid())
+  tableId    String
+  minScore   Decimal                         @db.Decimal(4, 2)
+  maxScore   Decimal                         @db.Decimal(4, 2)
+  finalGrade Decimal                         @db.Decimal(3, 1)
+  score1000  Decimal                         @db.Decimal(8, 2)
+  score700   Decimal                         @db.Decimal(8, 2)
+  score400   Decimal                         @db.Decimal(8, 2)
+  score200   Decimal                         @db.Decimal(8, 2)
+  score150   Decimal                         @db.Decimal(8, 2)
+  sortOrder  Int                             @default(0)
+  createdAt  DateTime                        @default(now())
+  updatedAt  DateTime                        @updatedAt
+  table      UniversityConversionScoreTable  @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@unique([tableId, sortOrder])
+  @@index([tableId, minScore, maxScore])
+}
+
+model UniversityConversionRuleScoreTableBinding {
+  id           String                                   @id @default(cuid())
+  ruleId       String                                   @unique
+  scoreTableId String
+  applyMode    UniversityConversionScoreTableApplyMode  @default(NONE)
+  sourceMetric UniversityConversionScoreTableSourceMetric @default(INTEGRATED_AVERAGE_SCORE)
+  baseColumn   UniversityConversionScoreTableBaseColumn @default(SCORE_1000)
+  createdAt    DateTime                                 @default(now())
+  updatedAt    DateTime                                 @updatedAt
+  rule         UniversityConversionRule                 @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  scoreTable   UniversityConversionScoreTable           @relation(fields: [scoreTableId], references: [id], onDelete: Cascade)
+
+  @@index([scoreTableId])
+}

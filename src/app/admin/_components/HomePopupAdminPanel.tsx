@@ -7,6 +7,7 @@ type PopupItem = {
   title: string;
   enabled: boolean;
   imageUrl: string | null;
+  linkUrl: string | null;
   width: number;
   height: number;
   positionX: number;
@@ -22,6 +23,7 @@ type PopupForm = {
   title: string;
   enabled: boolean;
   imageUrl: string;
+  linkUrl: string;
   width: number;
   height: number;
   positionX: number;
@@ -71,6 +73,7 @@ const defaultForm: PopupForm = {
   title: "메인 팝업",
   enabled: false,
   imageUrl: "",
+  linkUrl: "",
   width: 420,
   height: 560,
   positionX: 24,
@@ -180,6 +183,7 @@ export default function HomePopupAdminPanel() {
       title: item.title ?? "메인 팝업",
       enabled: item.enabled,
       imageUrl: item.imageUrl ?? "",
+      linkUrl: item.linkUrl ?? "",
       width: item.width,
       height: item.height,
       positionX: item.positionX,
@@ -336,9 +340,7 @@ export default function HomePopupAdminPanel() {
   }
 
   async function handleDelete(item: PopupItem) {
-    const confirmed = window.confirm(
-      `"${item.title}" 팝업을 삭제하시겠습니까?`
-    );
+    const confirmed = window.confirm(`"${item.title}" 팝업을 삭제하시겠습니까?`);
 
     if (!confirmed) return;
 
@@ -511,6 +513,22 @@ export default function HomePopupAdminPanel() {
               />
             </div>
 
+            <div>
+              <label className="mb-2 block text-sm font-semibold text-slate-700">
+                클릭 이동 링크
+              </label>
+              <input
+                type="url"
+                value={form.linkUrl}
+                onChange={(e) => updateForm("linkUrl", e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-blue-500"
+                placeholder="https://example.com/event"
+              />
+              <p className="mt-2 text-xs text-slate-500">
+                팝업 클릭 시 새 창으로 열릴 주소입니다. 비워두면 이동하지 않습니다.
+              </p>
+            </div>
+
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-2 block text-sm font-semibold text-slate-700">
@@ -519,9 +537,7 @@ export default function HomePopupAdminPanel() {
                 <input
                   type="number"
                   value={form.width}
-                  onChange={(e) =>
-                    updateForm("width", toNumber(e.target.value, 420))
-                  }
+                  onChange={(e) => updateForm("width", toNumber(e.target.value, 420))}
                   className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-blue-500"
                 />
               </div>
@@ -533,9 +549,7 @@ export default function HomePopupAdminPanel() {
                 <input
                   type="number"
                   value={form.height}
-                  onChange={(e) =>
-                    updateForm("height", toNumber(e.target.value, 560))
-                  }
+                  onChange={(e) => updateForm("height", toNumber(e.target.value, 560))}
                   className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-blue-500"
                 />
               </div>
@@ -549,9 +563,7 @@ export default function HomePopupAdminPanel() {
                 <input
                   type="number"
                   value={form.positionX}
-                  onChange={(e) =>
-                    updateForm("positionX", toNumber(e.target.value, 24))
-                  }
+                  onChange={(e) => updateForm("positionX", toNumber(e.target.value, 24))}
                   className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-blue-500"
                 />
               </div>
@@ -563,9 +575,7 @@ export default function HomePopupAdminPanel() {
                 <input
                   type="number"
                   value={form.positionY}
-                  onChange={(e) =>
-                    updateForm("positionY", toNumber(e.target.value, 24))
-                  }
+                  onChange={(e) => updateForm("positionY", toNumber(e.target.value, 24))}
                   className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-blue-500"
                 />
               </div>
@@ -586,9 +596,7 @@ export default function HomePopupAdminPanel() {
                 <input
                   type="checkbox"
                   checked={form.todayHideEnabled}
-                  onChange={(e) =>
-                    updateForm("todayHideEnabled", e.target.checked)
-                  }
+                  onChange={(e) => updateForm("todayHideEnabled", e.target.checked)}
                   className="h-4 w-4 rounded border-slate-300"
                 />
                 오늘 하루 보지 않기 사용
@@ -605,21 +613,9 @@ export default function HomePopupAdminPanel() {
                 {saving ? "저장 중..." : "팝업 설정 저장"}
               </button>
 
-              {uploading ? (
-                <span className="text-sm text-slate-500">
-                  이미지 업로드 중...
-                </span>
-              ) : null}
-
-              {ordering ? (
-                <span className="text-sm text-slate-500">
-                  팝업 순서 저장 중...
-                </span>
-              ) : null}
-
-              {deletingId ? (
-                <span className="text-sm text-slate-500">팝업 삭제 중...</span>
-              ) : null}
+              {uploading ? <span className="text-sm text-slate-500">이미지 업로드 중...</span> : null}
+              {ordering ? <span className="text-sm text-slate-500">팝업 순서 저장 중...</span> : null}
+              {deletingId ? <span className="text-sm text-slate-500">팝업 삭제 중...</span> : null}
             </div>
 
             {message ? (
@@ -636,8 +632,7 @@ export default function HomePopupAdminPanel() {
 
             {overlapState.overlapPairs.length > 0 ? (
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                활성화된 팝업 중 서로 겹치는 항목이 {overlapState.overlapPairs.length}
-                건 있습니다. 목록에서 빨간 경고 표시를 확인하세요.
+                활성화된 팝업 중 서로 겹치는 항목이 {overlapState.overlapPairs.length}건 있습니다. 목록에서 빨간 경고 표시를 확인하세요.
               </div>
             ) : (
               <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
@@ -650,32 +645,13 @@ export default function HomePopupAdminPanel() {
             <h3 className="text-sm font-bold text-slate-900">현재 편집 미리보기</h3>
 
             <div className="mt-4 space-y-2 text-sm text-slate-600">
-              <p>
-                <span className="font-semibold text-slate-800">제목:</span>{" "}
-                {form.title || "메인 팝업"}
-              </p>
-              <p>
-                <span className="font-semibold text-slate-800">상태:</span>{" "}
-                {form.enabled ? "활성" : "비활성"}
-              </p>
-              <p>
-                <span className="font-semibold text-slate-800">크기:</span>{" "}
-                {form.width} × {form.height}
-              </p>
-              <p>
-                <span className="font-semibold text-slate-800">위치:</span> X{" "}
-                {form.positionX}, Y {form.positionY}
-              </p>
-              <p>
-                <span className="font-semibold text-slate-800">
-                  오늘 하루 보지 않기:
-                </span>{" "}
-                {form.todayHideEnabled ? "사용" : "미사용"}
-              </p>
-              <p>
-                <span className="font-semibold text-slate-800">수정 모드:</span>{" "}
-                {form.id ? "기존 팝업 수정" : "새 팝업 작성"}
-              </p>
+              <p><span className="font-semibold text-slate-800">제목:</span> {form.title || "메인 팝업"}</p>
+              <p><span className="font-semibold text-slate-800">상태:</span> {form.enabled ? "활성" : "비활성"}</p>
+              <p><span className="font-semibold text-slate-800">링크:</span> {form.linkUrl || "없음"}</p>
+              <p><span className="font-semibold text-slate-800">크기:</span> {form.width} × {form.height}</p>
+              <p><span className="font-semibold text-slate-800">위치:</span> X {form.positionX}, Y {form.positionY}</p>
+              <p><span className="font-semibold text-slate-800">오늘 하루 보지 않기:</span> {form.todayHideEnabled ? "사용" : "미사용"}</p>
+              <p><span className="font-semibold text-slate-800">수정 모드:</span> {form.id ? "기존 팝업 수정" : "새 팝업 작성"}</p>
             </div>
 
             <div className="mt-5 rounded-2xl border border-dashed border-slate-300 bg-white p-4">
@@ -697,22 +673,16 @@ export default function HomePopupAdminPanel() {
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="border-b border-slate-100 pb-5">
-          <h3 className="text-lg font-bold text-slate-900">
-            현재 설정된 팝업 목록
-          </h3>
+          <h3 className="text-lg font-bold text-slate-900">현재 설정된 팝업 목록</h3>
           <p className="mt-1 text-sm text-slate-500">
             모든 팝업이 표시되며, 드래그앤드롭으로 순서를 저장할 수 있습니다.
           </p>
         </div>
 
         {loading ? (
-          <div className="py-10 text-sm text-slate-500">
-            팝업 목록을 불러오는 중...
-          </div>
+          <div className="py-10 text-sm text-slate-500">팝업 목록을 불러오는 중...</div>
         ) : sortedItems.length === 0 ? (
-          <div className="py-10 text-sm text-slate-500">
-            저장된 팝업이 없습니다.
-          </div>
+          <div className="py-10 text-sm text-slate-500">저장된 팝업이 없습니다.</div>
         ) : (
           <div className="mt-6 space-y-4">
             {sortedItems.map((item, index) => {
@@ -775,9 +745,7 @@ export default function HomePopupAdminPanel() {
 
                       <div className="space-y-1 text-sm text-slate-600">
                         <div className="flex flex-wrap items-center gap-2">
-                          <div className="text-base font-bold text-slate-900">
-                            {item.title}
-                          </div>
+                          <div className="text-base font-bold text-slate-900">{item.title}</div>
 
                           <span className="rounded-full bg-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-700">
                             순서 {item.sortOrder}
@@ -792,26 +760,14 @@ export default function HomePopupAdminPanel() {
 
                         <div>
                           상태:{" "}
-                          <span
-                            className={
-                              item.enabled
-                                ? "font-semibold text-emerald-600"
-                                : "font-semibold text-slate-500"
-                            }
-                          >
+                          <span className={item.enabled ? "font-semibold text-emerald-600" : "font-semibold text-slate-500"}>
                             {item.enabled ? "활성" : "비활성"}
                           </span>
                         </div>
-                        <div>
-                          크기: {item.width} × {item.height}
-                        </div>
-                        <div>
-                          위치: X {item.positionX}, Y {item.positionY}
-                        </div>
-                        <div>
-                          오늘 하루 보지 않기:{" "}
-                          {item.todayHideEnabled ? "사용" : "미사용"}
-                        </div>
+                        <div>크기: {item.width} × {item.height}</div>
+                        <div>위치: X {item.positionX}, Y {item.positionY}</div>
+                        <div>오늘 하루 보지 않기: {item.todayHideEnabled ? "사용" : "미사용"}</div>
+                        <div>링크: {item.linkUrl || "없음"}</div>
                         <div>생성일: {formatDateTime(item.createdAt)}</div>
                         <div>수정일: {formatDateTime(item.updatedAt)}</div>
 
@@ -849,8 +805,9 @@ export default function HomePopupAdminPanel() {
                   </div>
 
                   {item.imageUrl ? (
-                    <div className="mt-3 break-all text-xs text-slate-400">
-                      {item.imageUrl}
+                    <div className="mt-3 space-y-1 break-all text-xs text-slate-400">
+                      <div>{item.imageUrl}</div>
+                      {item.linkUrl ? <div>{item.linkUrl}</div> : null}
                     </div>
                   ) : null}
                 </div>

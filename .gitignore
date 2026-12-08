@@ -39,3 +39,21 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+
+# additional secrets
+*.enc
+*.key
+*.p12
+*.pfx
+
+# local tools and editor settings
+/.agents/
+/.claude/
+/.windsurf/
+/.vscode/
+
+# local backups and inventory
+*.bak
+*.backup
+/file-list.txt

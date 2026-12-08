@@ -1,13 +1,10 @@
-//src\app\(student)\student\records\manual\page.tsx
 "use client";
 
-import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useState, type ChangeEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 
 type GradeRow = {
   id: number;
-  academicTerm: string;
   subjectGroup: string;
   completionType: string;
   subjectName: string;
@@ -21,11 +18,30 @@ type GradeRow = {
   achievementARatio: string;
   achievementBRatio: string;
   achievementCRatio: string;
+  achievementDRatio: string;
+  achievementERatio: string;
 };
 
 type EditableGradeField = Exclude<keyof GradeRow, "id">;
 
-type SavedGradeRow = Omit<GradeRow, "id">;
+type SavedGradeRow = {
+  academicTerm?: string;
+  subjectGroup?: string;
+  completionType?: string;
+  subjectName?: string;
+  credits?: string;
+  rawScore?: string;
+  averageScore?: string;
+  standardDeviation?: string;
+  grade?: string;
+  achievement?: string;
+  enrolledStudentCount?: string;
+  achievementARatio?: string;
+  achievementBRatio?: string;
+  achievementCRatio?: string;
+  achievementDRatio?: string;
+  achievementERatio?: string;
+};
 
 type PageMessage = {
   tone: "success" | "error";
@@ -55,8 +71,15 @@ type ManualGetResponse = {
   isConfirmed?: boolean;
   inputMethod?: "MANUAL" | "EXCEL" | null;
   rows?: SavedGradeRow[];
+  rowsByTerm?: Record<string, SavedGradeRow[]>;
+  lockedTerms?: string[];
   message?: string;
 };
+
+type TermRowsState = Record<string, GradeRow[]>;
+type TermNextIdState = Record<string, number>;
+type TermMessageState = Record<string, PageMessage | null>;
+type ExpandedTermState = Record<string, boolean>;
 
 const ACADEMIC_TERMS = [
   "1학년 1학기",
@@ -65,16 +88,14 @@ const ACADEMIC_TERMS = [
   "2학년 2학기",
   "3학년 1학기",
   "3학년 2학기",
-];
+] as const;
 
-const ACHIEVEMENTS = ["A", "B", "C", "D", "E", "P"];
-const REDIRECT_DELAY_MS = 3000;
-const INITIAL_ROW_COUNT = 50;
+const ACHIEVEMENTS = ["A", "B", "C", "D", "E", "P"] as const;
+const INITIAL_ROW_COUNT = 10;
 
 function createEmptyRow(id: number): GradeRow {
   return {
     id,
-    academicTerm: "",
     subjectGroup: "",
     completionType: "",
     subjectName: "",
@@ -88,18 +109,35 @@ function createEmptyRow(id: number): GradeRow {
     achievementARatio: "",
     achievementBRatio: "",
     achievementCRatio: "",
+    achievementDRatio: "",
+    achievementERatio: "",
   };
 }
 
 function createInitialRows(count: number) {
-  return Array.from({ length: count }, (_, index) =>
-    createEmptyRow(index + 1)
+  return Array.from({ length: count }, (_, index) => createEmptyRow(index + 1));
+}
+
+function createInitialTermRowsMap(): TermRowsState {
+  return Object.fromEntries(
+    ACADEMIC_TERMS.map((term) => [term, createInitialRows(INITIAL_ROW_COUNT)])
   );
+}
+
+function createInitialNextIdMap(): TermNextIdState {
+  return Object.fromEntries(ACADEMIC_TERMS.map((term) => [term, INITIAL_ROW_COUNT + 1]));
+}
+
+function createInitialTermMessageMap(): TermMessageState {
+  return Object.fromEntries(ACADEMIC_TERMS.map((term) => [term, null]));
+}
+
+function createInitialExpandedMap(): ExpandedTermState {
+  return Object.fromEntries(ACADEMIC_TERMS.map((term, index) => [term, index === 0]));
 }
 
 function isFilledRow(row: GradeRow) {
   return (
-    row.academicTerm ||
     row.subjectGroup ||
     row.completionType ||
     row.subjectName ||
@@ -112,7 +150,9 @@ function isFilledRow(row: GradeRow) {
     row.enrolledStudentCount ||
     row.achievementARatio ||
     row.achievementBRatio ||
-    row.achievementCRatio
+    row.achievementCRatio ||
+    row.achievementDRatio ||
+    row.achievementERatio
   );
 }
 
@@ -139,7 +179,6 @@ function getAvailableCompletionTypesBySubjectGroup(
 function buildRowsFromSaved(savedRows: SavedGradeRow[]) {
   return savedRows.map((row, index) => ({
     id: index + 1,
-    academicTerm: row.academicTerm ?? "",
     subjectGroup: row.subjectGroup ?? "",
     completionType: row.completionType ?? "",
     subjectName: row.subjectName ?? "",
@@ -153,6 +192,8 @@ function buildRowsFromSaved(savedRows: SavedGradeRow[]) {
     achievementARatio: String(row.achievementARatio ?? ""),
     achievementBRatio: String(row.achievementBRatio ?? ""),
     achievementCRatio: String(row.achievementCRatio ?? ""),
+    achievementDRatio: String(row.achievementDRatio ?? ""),
+    achievementERatio: String(row.achievementERatio ?? ""),
   }));
 }
 
@@ -163,39 +204,64 @@ function compactInputClassName(disabled = false) {
   ].join(" ");
 }
 
-export default function StudentRecordsManualPage() {
-  const router = useRouter();
+function groupSavedRowsByTerm(result: ManualGetResponse) {
+  if (result.rowsByTerm && typeof result.rowsByTerm === "object") {
+    return Object.fromEntries(
+      ACADEMIC_TERMS.map((term) => [term, Array.isArray(result.rowsByTerm?.[term]) ? result.rowsByTerm?.[term] ?? [] : []])
+    ) as Record<string, SavedGradeRow[]>;
+  }
 
-  const [rows, setRows] = useState<GradeRow[]>(() =>
-    createInitialRows(INITIAL_ROW_COUNT)
+  const grouped: Record<string, SavedGradeRow[]> = Object.fromEntries(
+    ACADEMIC_TERMS.map((term) => [term, []])
   );
-  const [isConfirmed, setIsConfirmed] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  for (const row of Array.isArray(result.rows) ? result.rows : []) {
+    const term = row.academicTerm ?? "";
+    if (term && grouped[term]) {
+      grouped[term].push(row);
+    }
+  }
+
+  return grouped;
+}
+
+function buildPayloadRow(term: string, row: GradeRow) {
+  return {
+    academicTerm: term,
+    subjectGroup: row.subjectGroup,
+    completionType: row.completionType,
+    subjectName: row.subjectName,
+    credits: row.credits,
+    rawScore: row.rawScore,
+    averageScore: row.averageScore,
+    standardDeviation: row.standardDeviation,
+    grade: row.grade,
+    achievement: row.achievement,
+    enrolledStudentCount: row.enrolledStudentCount,
+    achievementARatio: row.achievementARatio,
+    achievementBRatio: row.achievementBRatio,
+    achievementCRatio: row.achievementCRatio,
+    achievementDRatio: row.achievementDRatio,
+    achievementERatio: row.achievementERatio,
+  };
+}
+
+export default function StudentRecordsManualPage() {
+  const [rowsByTerm, setRowsByTerm] = useState<TermRowsState>(() => createInitialTermRowsMap());
+  const [nextIdByTerm, setNextIdByTerm] = useState<TermNextIdState>(() => createInitialNextIdMap());
+  const [termMessages, setTermMessages] = useState<TermMessageState>(() => createInitialTermMessageMap());
+  const [expandedTerms, setExpandedTerms] = useState<ExpandedTermState>(() => createInitialExpandedMap());
+  const [globalMessage, setGlobalMessage] = useState<PageMessage | null>(null);
+  const [confirmedTerms, setConfirmedTerms] = useState<string[]>([]);
+  const [savingTerm, setSavingTerm] = useState<string | null>(null);
   const [isLoadingSavedRows, setIsLoadingSavedRows] = useState(true);
   const [isLoadingOptions, setIsLoadingOptions] = useState(true);
-  const [nextId, setNextId] = useState(INITIAL_ROW_COUNT + 1);
-  const [pageMessage, setPageMessage] = useState<PageMessage | null>(null);
-  const [lockedInputMethod, setLockedInputMethod] = useState<
-    "MANUAL" | "EXCEL" | null
-  >(null);
-
+  const [lockedInputMethod, setLockedInputMethod] = useState<"EXCEL" | null>(null);
   const [subjectGroups, setSubjectGroups] = useState<SubjectGroupOption[]>([]);
-  const [completionTypes, setCompletionTypes] = useState<
-    CompletionTypeOption[]
-  >([]);
-  const [subjectCatalog, setSubjectCatalog] = useState<SubjectCatalogItem[]>(
-    []
-  );
+  const [completionTypes, setCompletionTypes] = useState<CompletionTypeOption[]>([]);
+  const [subjectCatalog, setSubjectCatalog] = useState<SubjectCatalogItem[]>([]);
 
-  const filledRows = useMemo(() => rows.filter(isFilledRow), [rows]);
-
-  const hasAnyInput = filledRows.length > 0;
-  const isEditingLocked =
-    lockedInputMethod === "EXCEL" ||
-    isConfirmed ||
-    isSubmitting ||
-    isLoadingSavedRows ||
-    isLoadingOptions;
+  const isPageBusy = isLoadingOptions || isLoadingSavedRows;
 
   useEffect(() => {
     let isMounted = true;
@@ -204,7 +270,7 @@ export default function StudentRecordsManualPage() {
       try {
         setIsLoadingOptions(true);
         setIsLoadingSavedRows(true);
-        setPageMessage(null);
+        setGlobalMessage(null);
 
         const [optionsResponse, savedResponse] = await Promise.all([
           fetch("/api/student-records/options", {
@@ -218,64 +284,66 @@ export default function StudentRecordsManualPage() {
         ]);
 
         const optionsResult = await optionsResponse.json().catch(() => null);
-        const savedResult =
-          ((await savedResponse.json().catch(() => null)) as ManualGetResponse | null);
+        const savedResult = (await savedResponse.json().catch(() => null)) as ManualGetResponse | null;
 
         if (!isMounted) return;
 
         if (optionsResponse.ok && optionsResult?.success) {
-          setSubjectGroups(
-            Array.isArray(optionsResult.subjectGroups)
-              ? optionsResult.subjectGroups
-              : []
-          );
+          setSubjectGroups(Array.isArray(optionsResult.subjectGroups) ? optionsResult.subjectGroups : []);
           setCompletionTypes(
-            Array.isArray(optionsResult.completionTypes)
-              ? optionsResult.completionTypes
-              : []
+            Array.isArray(optionsResult.completionTypes) ? optionsResult.completionTypes : []
           );
-          setSubjectCatalog(
-            Array.isArray(optionsResult.subjectCatalog)
-              ? optionsResult.subjectCatalog
-              : []
-          );
+          setSubjectCatalog(Array.isArray(optionsResult.subjectCatalog) ? optionsResult.subjectCatalog : []);
         } else {
-          setPageMessage({
+          setGlobalMessage({
             tone: "error",
-            text:
-              optionsResult?.message ||
-              "직접입력 옵션 정보를 불러오지 못했습니다.",
+            text: optionsResult?.message || "직접입력 옵션 정보를 불러오지 못했습니다.",
           });
         }
 
-        if (savedResponse.ok && savedResult?.success && savedResult.exists) {
-          const inputMethod = savedResult.inputMethod ?? null;
-
-          setLockedInputMethod(inputMethod);
-          setIsConfirmed(Boolean(savedResult.isConfirmed));
-
-          if (
-            inputMethod === "MANUAL" &&
-            Array.isArray(savedResult.rows) &&
-            savedResult.rows.length > 0
-          ) {
-            const mappedRows = buildRowsFromSaved(savedResult.rows);
-            setRows(mappedRows);
-            setNextId(mappedRows.length + 1);
+        if (savedResponse.ok && savedResult?.success) {
+          if (savedResult.inputMethod === "EXCEL") {
+            setLockedInputMethod("EXCEL");
           } else {
-            setRows(createInitialRows(INITIAL_ROW_COUNT));
-            setNextId(INITIAL_ROW_COUNT + 1);
+            setLockedInputMethod(null);
+            const grouped = groupSavedRowsByTerm(savedResult);
+            const lockedTerms = Array.isArray(savedResult.lockedTerms)
+              ? savedResult.lockedTerms.filter((term) => ACADEMIC_TERMS.includes(term as (typeof ACADEMIC_TERMS)[number]))
+              : Object.entries(grouped)
+                  .filter(([, rows]) => rows.length > 0)
+                  .map(([term]) => term);
+
+            setConfirmedTerms(lockedTerms);
+            setRowsByTerm(
+              Object.fromEntries(
+                ACADEMIC_TERMS.map((term) => {
+                  const savedRows = grouped[term] ?? [];
+                  const mappedRows = savedRows.length > 0 ? buildRowsFromSaved(savedRows) : createInitialRows(INITIAL_ROW_COUNT);
+                  return [term, mappedRows];
+                })
+              )
+            );
+            setNextIdByTerm(
+              Object.fromEntries(
+                ACADEMIC_TERMS.map((term) => {
+                  const savedRows = grouped[term] ?? [];
+                  const nextId = savedRows.length > 0 ? savedRows.length + 1 : INITIAL_ROW_COUNT + 1;
+                  return [term, nextId];
+                })
+              )
+            );
+            setExpandedTerms((prev) => ({
+              ...prev,
+              ...Object.fromEntries(ACADEMIC_TERMS.map((term, index) => [term, lockedTerms.includes(term) ? false : index === 0])),
+            }));
           }
         } else if (!savedResponse.ok && savedResult?.message) {
-          setPageMessage({
-            tone: "error",
-            text: savedResult.message,
-          });
+          setGlobalMessage({ tone: "error", text: savedResult.message });
         }
       } catch (error) {
         if (!isMounted) return;
 
-        setPageMessage({
+        setGlobalMessage({
           tone: "error",
           text:
             error instanceof Error
@@ -313,11 +381,25 @@ export default function StudentRecordsManualPage() {
     return Array.from(new Set(names));
   }
 
-  function handleChange(id: number, field: EditableGradeField, value: string) {
-    if (isEditingLocked) return;
+  function setTermMessage(term: string, message: PageMessage | null) {
+    setTermMessages((prev) => ({ ...prev, [term]: message }));
+  }
 
-    setRows((prev) =>
-      prev.map((row) => {
+  function handleToggleTerm(term: string) {
+    setExpandedTerms((prev) => ({
+      ...prev,
+      [term]: !prev[term],
+    }));
+  }
+
+  function handleChange(term: string, id: number, field: EditableGradeField, value: string) {
+    if (lockedInputMethod === "EXCEL" || confirmedTerms.includes(term) || savingTerm === term || isPageBusy) {
+      return;
+    }
+
+    setRowsByTerm((prev) => ({
+      ...prev,
+      [term]: prev[term].map((row) => {
         if (row.id !== id) return row;
 
         if (field === "subjectGroup") {
@@ -338,69 +420,102 @@ export default function StudentRecordsManualPage() {
         }
 
         return { ...row, [field]: value };
-      })
-    );
+      }),
+    }));
 
-    setPageMessage((prev) => (prev?.tone === "error" ? null : prev));
+    setTermMessage(term, null);
+    setGlobalMessage((prev) => (prev?.tone === "error" ? null : prev));
   }
 
-  function handleAddRow() {
-    if (isEditingLocked) return;
-    setRows((prev) => [...prev, createEmptyRow(nextId)]);
-    setNextId((prev) => prev + 1);
+  function handleAddRow(term: string) {
+    if (lockedInputMethod === "EXCEL" || confirmedTerms.includes(term) || savingTerm === term || isPageBusy) {
+      return;
+    }
+
+    const nextId = nextIdByTerm[term] ?? 1;
+
+    setRowsByTerm((prev) => ({
+      ...prev,
+      [term]: [...prev[term], createEmptyRow(nextId)],
+    }));
+    setNextIdByTerm((prev) => ({
+      ...prev,
+      [term]: nextId + 1,
+    }));
+    setExpandedTerms((prev) => ({
+      ...prev,
+      [term]: true,
+    }));
+    setTermMessage(term, null);
   }
 
-  function handleDeleteRow(id: number) {
-    if (isEditingLocked || rows.length === 1) return;
-    setRows((prev) => prev.filter((row) => row.id !== id));
+  function handleDeleteRow(term: string, id: number) {
+    const termRows = rowsByTerm[term] ?? [];
+
+    if (
+      lockedInputMethod === "EXCEL" ||
+      confirmedTerms.includes(term) ||
+      savingTerm === term ||
+      isPageBusy ||
+      termRows.length === 1
+    ) {
+      return;
+    }
+
+    setRowsByTerm((prev) => ({
+      ...prev,
+      [term]: prev[term].filter((row) => row.id !== id),
+    }));
   }
 
-  function validateRows(targetRows: GradeRow[]) {
+  function validateRows(term: string, targetRows: GradeRow[]) {
     if (targetRows.length === 0) {
-      return "최소 1개 이상의 성적 행을 입력해 주세요.";
+      return `${term}에 최소 1개 이상의 성적 행을 입력해 주세요.`;
     }
 
     for (let index = 0; index < targetRows.length; index += 1) {
       const row = targetRows[index];
 
-      if (!row.academicTerm) {
-        return `${index + 1}번째 입력 행의 학년학기를 선택해 주세요.`;
-      }
       if (!row.subjectGroup) {
-        return `${index + 1}번째 입력 행의 교과를 선택해 주세요.`;
+        return `${term} ${index + 1}번째 입력 행의 교과를 선택해 주세요.`;
       }
       if (!row.completionType) {
-        return `${index + 1}번째 입력 행의 이수구분을 선택해 주세요.`;
+        return `${term} ${index + 1}번째 입력 행의 이수구분을 선택해 주세요.`;
       }
       if (!row.subjectName.trim()) {
-        return `${index + 1}번째 입력 행의 과목명을 입력해 주세요.`;
+        return `${term} ${index + 1}번째 입력 행의 과목명을 입력해 주세요.`;
       }
       if (!row.credits.trim()) {
-        return `${index + 1}번째 입력 행의 학점을 입력해 주세요.`;
+        return `${term} ${index + 1}번째 입력 행의 학점을 입력해 주세요.`;
       }
       if (!row.achievement) {
-        return `${index + 1}번째 입력 행의 성취도를 선택해 주세요.`;
+        return `${term} ${index + 1}번째 입력 행의 성취도를 선택해 주세요.`;
       }
     }
 
     return null;
   }
 
-  async function handleConfirm() {
-    if (isEditingLocked) return;
+  async function handleSaveTerm(term: string) {
+    if (lockedInputMethod === "EXCEL" || confirmedTerms.includes(term) || savingTerm || isPageBusy) {
+      return;
+    }
 
-    const validationMessage = validateRows(filledRows);
+    const termRows = rowsByTerm[term] ?? [];
+    const filledRows = termRows.filter(isFilledRow);
+    const validationMessage = validateRows(term, filledRows);
 
     if (validationMessage) {
-      setPageMessage({
+      setTermMessage(term, {
         tone: "error",
         text: validationMessage,
       });
       return;
     }
 
-    setIsSubmitting(true);
-    setPageMessage(null);
+    setSavingTerm(term);
+    setTermMessage(term, null);
+    setGlobalMessage(null);
 
     try {
       const response = await fetch("/api/student-records/manual", {
@@ -409,903 +524,552 @@ export default function StudentRecordsManualPage() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          rows: filledRows.map((row) => ({
-            academicTerm: row.academicTerm,
-            subjectGroup: row.subjectGroup,
-            completionType: row.completionType,
-            subjectName: row.subjectName,
-            credits: row.credits,
-            rawScore: row.rawScore,
-            averageScore: row.averageScore,
-            standardDeviation: row.standardDeviation,
-            grade: row.grade,
-            achievement: row.achievement,
-            enrolledStudentCount: row.enrolledStudentCount,
-            achievementARatio: row.achievementARatio,
-            achievementBRatio: row.achievementBRatio,
-            achievementCRatio: row.achievementCRatio,
-          })),
+          academicTerm: term,
+          rows: filledRows.map((row) => buildPayloadRow(term, row)),
         }),
       });
 
       const result = await response.json().catch(() => null);
 
       if (!response.ok) {
-        throw new Error(
-          result?.message || "직접 입력 성적 저장 중 오류가 발생했습니다."
-        );
+        throw new Error(result?.message || `${term} 성적 저장 중 오류가 발생했습니다.`);
       }
 
-      setIsConfirmed(true);
-      setLockedInputMethod("MANUAL");
-      setPageMessage({
+      setConfirmedTerms((prev) => Array.from(new Set([...prev, term])));
+      setRowsByTerm((prev) => ({
+        ...prev,
+        [term]: filledRows.map((row, index) => ({ ...row, id: index + 1 })),
+      }));
+      setNextIdByTerm((prev) => ({
+        ...prev,
+        [term]: filledRows.length + 1,
+      }));
+      setExpandedTerms((prev) => ({
+        ...prev,
+        [term]: false,
+      }));
+      setTermMessage(term, {
         tone: "success",
-        text: "성적이 저장되었습니다.",
+        text: `${term} 성적이 저장되었습니다. 저장 후에는 수정할 수 없습니다.`,
       });
-      setRows((prev) => prev.filter(isFilledRow));
-
-      window.setTimeout(() => {
-        router.push("/dashboard");
-      }, REDIRECT_DELAY_MS);
+      setGlobalMessage({
+        tone: "success",
+        text: `${term} 성적이 저장되었습니다. 성적 보기 버튼으로 조회할 수 있습니다.`,
+      });
     } catch (error) {
-      setPageMessage({
+      setTermMessage(term, {
         tone: "error",
         text:
           error instanceof Error
             ? error.message
-            : "직접 입력 성적 저장 중 오류가 발생했습니다.",
+            : `${term} 성적 저장 중 오류가 발생했습니다.`,
       });
     } finally {
-      setIsSubmitting(false);
+      setSavingTerm(null);
     }
   }
 
   return (
-    <div className="space-y-5">
-      <section className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm lg:p-7">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3">
-            <Link
-              href="/student/records"
-              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-600 transition hover:bg-slate-100"
-            >
-              ← 뒤로
-            </Link>
-
-            <div className="inline-flex rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700">
-              내신성적 입력 · 직접 입력
+    <div className="space-y-6">
+      <section className="rounded-4xl border border-slate-200 bg-white p-6 shadow-sm lg:p-8">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+          <div>
+            <div className="flex items-center gap-3">
+              <Link
+                href="/student/records"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-100"
+              >
+                ← 뒤로
+              </Link>
+              <div className="inline-flex rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
+                내신성적 입력 · 직접 입력
+              </div>
             </div>
+
+            <div className="mt-5">
+              <h1 className="text-2xl font-extrabold text-slate-950">내신 성적 직접 입력</h1>
+              <p className="mt-2 text-sm leading-6 text-slate-600">
+                각 학년학기 섹션은 펼침 방식으로 성적을 입력하고, 저장 후에는 성적 보기로 다시 조회할 수 있습니다.
+                저장 완료된 학기는 수정할 수 없습니다.
+              </p>
+            </div>
+          </div>
+
+          <div className="inline-flex items-center justify-center rounded-xl bg-[linear-gradient(135deg,#1e3a8a_0%,#2563eb_100%)] px-4 py-2 text-sm font-extrabold text-white shadow-sm">
+            학기별 저장 방식
           </div>
         </div>
 
-        <div className="mt-4">
-          <h1 className="text-xl font-extrabold tracking-tight text-slate-950 lg:text-2xl">
-            내신 성적 직접 입력
-          </h1>
-
-          <p className="mt-2 text-sm leading-6 text-slate-600">
-            학년학기, 교과, 이수구분, 과목명, 학점, 원점수, 평균, 표준편차,
-            등급, 성취도, 재적수, A비율, B비율, C비율을 직접 입력합니다.
-            성적 확인 후에는 대학별 성적 환산이 시작되므로, 성적 수정을 할 수
-            없습니다.
-          </p>
-        </div>
-
-        {pageMessage?.tone === "error" && (
-          <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-semibold text-red-700">
-            {pageMessage.text}
+        {globalMessage && (
+          <div
+            className={`mt-6 rounded-2xl px-4 py-3 text-sm font-semibold ${
+              globalMessage.tone === "success"
+                ? "border border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border border-red-200 bg-red-50 text-red-700"
+            }`}
+          >
+            {globalMessage.text}
           </div>
         )}
 
         {lockedInputMethod === "EXCEL" && (
-          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-semibold text-amber-800">
-            이미 엑셀 업로드로 최종 확정된 내신 성적이 있어 직접 입력을 사용할
-            수 없습니다.
-          </div>
-        )}
-
-        {lockedInputMethod === "MANUAL" && isConfirmed && (
-          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-semibold text-amber-800">
-            성적 확인이 완료되었습니다. 이후에는 성적 수정이 불가능한 상태로
-            처리됩니다.
+          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
+            이미 엑셀 업로드로 최종 확정된 내신 성적이 있어 직접 입력을 사용할 수 없습니다.
           </div>
         )}
       </section>
 
-      <section className="rounded-[28px] border border-slate-200 bg-white p-4 shadow-sm lg:p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-base font-extrabold text-slate-950 lg:text-lg">
-            성적 입력 표
-          </h2>
-
-          {!isEditingLocked && (
-            <button
-              type="button"
-              onClick={handleAddRow}
-              className="inline-flex w-fit items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-blue-700 transition hover:bg-blue-100"
-            >
-              + 행 추가
-            </button>
-          )}
+      <section className="rounded-4xl border border-slate-200 bg-white p-4 shadow-sm lg:p-6">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-extrabold text-slate-950">학기별 내신 성적 입력</h2>
+          <div className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-800">
+            기본 입력행 10개
+          </div>
         </div>
 
-        <div className="mt-3 xl:hidden">
-          <div className="space-y-3">
-            {rows.map((row, index) => {
-              const availableCompletionTypes =
-                getAvailableCompletionTypesBySubjectGroup(
-                  row.subjectGroup,
-                  completionTypes,
-                  subjectCatalog
-                );
-              const availableSubjectNames = getAvailableSubjectNames(row);
-              const subjectNameDatalistId = `subject-name-options-${row.id}`;
+        {isLoadingSavedRows && (
+          <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-600">
+            저장된 내신 성적을 불러오는 중입니다.
+          </div>
+        )}
 
-              return (
-                <div
-                  key={row.id}
-                  className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-3"
-                >
-                  <div className="mb-3 flex items-center justify-between">
-                    <div className="text-xs font-bold text-slate-500">
-                      {index + 1}행
+        <div className="mt-5 space-y-6">
+          {ACADEMIC_TERMS.map((term, index) => {
+            const termRows = rowsByTerm[term] ?? createInitialRows(INITIAL_ROW_COUNT);
+            const termMessage = termMessages[term];
+            const isConfirmed = confirmedTerms.includes(term);
+            const isLocked =
+              lockedInputMethod === "EXCEL" || isConfirmed || isPageBusy || savingTerm === term;
+            const isExpanded = Boolean(expandedTerms[term]);
+
+            return (
+              <section
+                key={term}
+                className="rounded-[28px] border border-slate-200 bg-slate-50 p-4 lg:p-6"
+              >
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="inline-flex rounded-full bg-white px-3 py-1 text-xs font-extrabold text-blue-700 shadow-sm">
+                      {term}
                     </div>
 
-                    {!isEditingLocked && rows.length > 1 && (
+                    {isConfirmed && (
+                      <div className="inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-700">
+                        저장 완료
+                      </div>
+                    )}
+
+                    <div className="text-xs font-semibold text-slate-500">학기 {index + 1} / 6 · 현재 {termRows.length}행</div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleTerm(term)}
+                      className={`inline-flex items-center justify-center rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+                        isExpanded
+                          ? "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                          : "border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                      }`}
+                    >
+                      {isExpanded ? "접기" : isConfirmed ? "성적 보기" : "성적 입력"}
+                    </button>
+
+                    {!isConfirmed && lockedInputMethod !== "EXCEL" && (
                       <button
                         type="button"
-                        onClick={() => handleDeleteRow(row.id)}
-                        className="inline-flex h-8 items-center justify-center rounded-lg border border-red-100 bg-red-50 px-2.5 text-xs font-bold text-red-500 transition hover:bg-red-100"
+                        onClick={() => handleAddRow(term)}
+                        disabled={savingTerm === term || isPageBusy}
+                        className="inline-flex items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-extrabold text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-40"
                       >
-                        삭제
+                        + 행 추가
+                      </button>
+                    )}
+
+                    {!isConfirmed && isExpanded && (
+                      <button
+                        type="button"
+                        onClick={() => handleSaveTerm(term)}
+                        disabled={savingTerm === term || isPageBusy || lockedInputMethod === "EXCEL"}
+                        className="inline-flex items-center justify-center rounded-xl bg-[linear-gradient(135deg,#1e3a8a_0%,#2563eb_100%)] px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        {savingTerm === term ? "저장 중..." : "성적 저장"}
                       </button>
                     )}
                   </div>
+                </div>
 
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-500">
-                        학년학기
-                      </label>
-                      <select
-                        disabled={isEditingLocked}
-                        value={row.academicTerm}
-                        onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-                          handleChange(
-                            row.id,
-                            "academicTerm",
-                            e.currentTarget.value
-                          )
-                        }
-                        className={compactInputClassName(isEditingLocked)}
-                      >
-                        <option value="">선택</option>
-                        {ACADEMIC_TERMS.map((term) => (
-                          <option key={term} value={term}>
-                            {term}
-                          </option>
-                        ))}
-                      </select>
+                <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
+                  {isConfirmed
+                    ? `${term}는 저장 완료되어 수정할 수 없습니다. 성적 보기 버튼으로 조회만 가능합니다.`
+                    : `${term} 성적은 저장 후 수정할 수 없습니다. 성적 보기로 펼친 뒤 입력하고 저장해 주세요.`}
+                </div>
+
+                {termMessage && (
+                  <div
+                    className={`mt-4 rounded-2xl px-4 py-3 text-sm font-semibold ${
+                      termMessage.tone === "success"
+                        ? "border border-emerald-200 bg-emerald-50 text-emerald-800"
+                        : "border border-red-200 bg-red-50 text-red-700"
+                    }`}
+                  >
+                    {termMessage.text}
+                  </div>
+                )}
+
+                {isExpanded && (
+                  <div className="mt-5">
+                    <div className="lg:hidden">
+                      <div className="space-y-3">
+                        {termRows.map((row, rowIndex) => {
+                          const availableCompletionTypes = getAvailableCompletionTypesBySubjectGroup(
+                            row.subjectGroup,
+                            completionTypes,
+                            subjectCatalog
+                          );
+                          const availableSubjectNames = getAvailableSubjectNames(row);
+                          const subjectNameDatalistId = `${term}-subject-name-mobile-${row.id}`;
+
+                          return (
+                            <div key={row.id} className="rounded-2xl border border-slate-200 bg-white px-3 py-3">
+                              <div className="mb-3 flex items-center justify-between">
+                                <div className="text-xs font-bold text-slate-500">{rowIndex + 1}행</div>
+
+                                {!isLocked && termRows.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteRow(term, row.id)}
+                                    className="inline-flex h-8 items-center justify-center rounded-lg border border-red-100 bg-red-50 px-2.5 text-xs font-bold text-red-500 transition hover:bg-red-100"
+                                  >
+                                    삭제
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="grid gap-2 sm:grid-cols-2">
+                                <div className="space-y-1">
+                                  <label className="text-[11px] font-bold text-slate-500">교과</label>
+                                  <select
+                                    disabled={isLocked}
+                                    value={row.subjectGroup}
+                                    onChange={(e: ChangeEvent<HTMLSelectElement>) =>
+                                      handleChange(term, row.id, "subjectGroup", e.currentTarget.value)
+                                    }
+                                    className={compactInputClassName(isLocked)}
+                                  >
+                                    <option value="">선택</option>
+                                    {subjectGroups.map((group) => (
+                                      <option key={group.id} value={group.name}>
+                                        {group.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                <div className="space-y-1">
+                                  <label className="text-[11px] font-bold text-slate-500">이수구분</label>
+                                  <select
+                                    disabled={isLocked}
+                                    value={row.completionType}
+                                    onChange={(e: ChangeEvent<HTMLSelectElement>) =>
+                                      handleChange(term, row.id, "completionType", e.currentTarget.value)
+                                    }
+                                    className={compactInputClassName(isLocked)}
+                                  >
+                                    <option value="">선택</option>
+                                    {availableCompletionTypes.map((typeName) => (
+                                      <option key={typeName} value={typeName}>
+                                        {typeName}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                <div className="space-y-1 sm:col-span-2">
+                                  <label className="text-[11px] font-bold text-slate-500">과목명</label>
+                                  <input
+                                    type="text"
+                                    list={subjectNameDatalistId}
+                                    disabled={isLocked}
+                                    value={row.subjectName}
+                                    onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                                      handleChange(term, row.id, "subjectName", e.currentTarget.value)
+                                    }
+                                    placeholder={availableSubjectNames.length > 0 ? "선택/직접입력" : "직접 입력"}
+                                    className={compactInputClassName(isLocked)}
+                                  />
+                                  <datalist id={subjectNameDatalistId}>
+                                    {availableSubjectNames.map((subjectName) => (
+                                      <option key={subjectName} value={subjectName} />
+                                    ))}
+                                  </datalist>
+                                </div>
+
+                                {[
+                                  { key: "credits", label: "학점", min: 1, max: 10, step: 0.1, placeholder: "3" },
+                                  { key: "rawScore", label: "원점수", min: 0, max: 100, step: 0.1, placeholder: "선택" },
+                                  { key: "averageScore", label: "과목평균", step: 0.1, placeholder: "선택" },
+                                ].map((field) => (
+                                  <div key={field.key} className="space-y-1">
+                                    <label className="text-[11px] font-bold text-slate-500">{field.label}</label>
+                                    <input
+                                      type="number"
+                                      disabled={isLocked}
+                                      value={row[field.key as EditableGradeField]}
+                                      onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                                        handleChange(term, row.id, field.key as EditableGradeField, e.currentTarget.value)
+                                      }
+                                      placeholder={field.placeholder}
+                                      min={field.min}
+                                      max={field.max}
+                                      step={field.step}
+                                      className={compactInputClassName(isLocked)}
+                                    />
+                                  </div>
+                                ))}
+
+                                <div className="space-y-1">
+                                  <label className="text-[11px] font-bold text-slate-500">성취도</label>
+                                  <select
+                                    disabled={isLocked}
+                                    value={row.achievement}
+                                    onChange={(e: ChangeEvent<HTMLSelectElement>) =>
+                                      handleChange(term, row.id, "achievement", e.currentTarget.value)
+                                    }
+                                    className={compactInputClassName(isLocked)}
+                                  >
+                                    <option value="">선택</option>
+                                    {ACHIEVEMENTS.map((achievement) => (
+                                      <option key={achievement} value={achievement}>
+                                        {achievement}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                {[
+                                  { key: "achievementARatio", label: "A비율", min: 0, max: 100, step: 0.1, placeholder: "선택" },
+                                  { key: "achievementBRatio", label: "B비율", min: 0, max: 100, step: 0.1, placeholder: "선택" },
+                                  { key: "achievementCRatio", label: "C비율", min: 0, max: 100, step: 0.1, placeholder: "선택" },
+                                  { key: "achievementDRatio", label: "D비율", min: 0, max: 100, step: 0.1, placeholder: "선택" },
+                                  { key: "achievementERatio", label: "E비율", min: 0, max: 100, step: 0.1, placeholder: "선택" },
+                                  { key: "grade", label: "석차등급", min: 1, max: 9, step: 0.1, placeholder: "선택" },
+                                  { key: "enrolledStudentCount", label: "수강자수", min: 0, step: 1, placeholder: "선택" },
+                                ].map((field) => (
+                                  <div key={field.key} className="space-y-1">
+                                    <label className="text-[11px] font-bold text-slate-500">{field.label}</label>
+                                    <input
+                                      type="number"
+                                      disabled={isLocked}
+                                      value={row[field.key as EditableGradeField]}
+                                      onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                                        handleChange(term, row.id, field.key as EditableGradeField, e.currentTarget.value)
+                                      }
+                                      placeholder={field.placeholder}
+                                      min={field.min}
+                                      max={field.max}
+                                      step={field.step}
+                                      className={compactInputClassName(isLocked)}
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
 
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-500">
-                        교과
-                      </label>
-                      <select
-                        disabled={isEditingLocked}
-                        value={row.subjectGroup}
-                        onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-                          handleChange(
-                            row.id,
-                            "subjectGroup",
-                            e.currentTarget.value
-                          )
-                        }
-                        className={compactInputClassName(isEditingLocked)}
-                      >
-                        <option value="">선택</option>
-                        {subjectGroups.map((group) => (
-                          <option key={group.id} value={group.name}>
-                            {group.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    <div className="hidden lg:block">
+                      <table className="w-full table-fixed border-collapse border border-slate-300 bg-white text-sm">
+                        <colgroup>
+                          <col style={{ width: "3%" }} />
+                          <col style={{ width: "9%" }} />
+                          <col style={{ width: "9%" }} />
+                          <col style={{ width: "8.5%" }} />
+                          <col style={{ width: "4%" }} />
+                          <col style={{ width: "5%" }} />
+                          <col style={{ width: "5.5%" }} />
+                          <col style={{ width: "5%" }} />
+                          <col style={{ width: "6.5%" }} />
+                          <col style={{ width: "6.5%" }} />
+                          <col style={{ width: "6.5%" }} />
+                          <col style={{ width: "6.5%" }} />
+                          <col style={{ width: "6.5%" }} />
+                          <col style={{ width: "6%" }} />
+                          <col style={{ width: "6%" }} />
+                          <col style={{ width: "5%" }} />
+                        </colgroup>
+                        <thead>
+                          <tr className="bg-slate-50 text-center text-[10px] font-extrabold text-slate-500">
+                            <th className="px-1 py-2">행</th>
+                            <th className="px-1 py-2">교과</th>
+                            <th className="px-1 py-2">이수구분</th>
+                            <th className="px-1 py-2">과목명</th>
+                            <th className="px-1 py-2">학점</th>
+                            <th className="px-1 py-2">원점수</th>
+                            <th className="px-1 py-2">과목평균</th>
+                            <th className="px-1 py-2">성취도</th>
+                            <th className="px-1 py-2">A</th>
+                            <th className="px-1 py-2">B</th>
+                            <th className="px-1 py-2">C</th>
+                            <th className="px-1 py-2">D</th>
+                            <th className="px-1 py-2">E</th>
+                            <th className="px-1 py-2">석차등급</th>
+                            <th className="px-1 py-2">수강자수</th>
+                            <th className="px-1 py-2">관리</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {termRows.map((row, rowIndex) => {
+                            const availableCompletionTypes = getAvailableCompletionTypesBySubjectGroup(
+                              row.subjectGroup,
+                              completionTypes,
+                              subjectCatalog
+                            );
+                            const availableSubjectNames = getAvailableSubjectNames(row);
+                            const subjectNameDatalistId = `${term}-subject-name-desktop-${row.id}`;
 
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-500">
-                        이수구분
-                      </label>
-                      <select
-                        disabled={isEditingLocked}
-                        value={row.completionType}
-                        onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-                          handleChange(
-                            row.id,
-                            "completionType",
-                            e.currentTarget.value
-                          )
-                        }
-                        className={compactInputClassName(isEditingLocked)}
-                      >
-                        <option value="">선택</option>
-                        {availableCompletionTypes.map((typeName) => (
-                          <option key={typeName} value={typeName}>
-                            {typeName}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="space-y-1 sm:col-span-2">
-                      <label className="text-[11px] font-bold text-slate-500">
-                        과목명
-                      </label>
-                      <input
-                        type="text"
-                        list={subjectNameDatalistId}
-                        disabled={isEditingLocked}
-                        value={row.subjectName}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(
-                            row.id,
-                            "subjectName",
-                            e.currentTarget.value
-                          )
-                        }
-                        placeholder={
-                          availableSubjectNames.length > 0
-                            ? "선택/직접입력"
-                            : "직접 입력"
-                        }
-                        className={compactInputClassName(isEditingLocked)}
-                      />
-                      <datalist id={subjectNameDatalistId}>
-                        {availableSubjectNames.map((subjectName) => (
-                          <option key={subjectName} value={subjectName} />
-                        ))}
-                      </datalist>
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-500">
-                        학점
-                      </label>
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.credits}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(row.id, "credits", e.currentTarget.value)
-                        }
-                        placeholder="3"
-                        min={1}
-                        max={10}
-                        step={0.1}
-                        className={compactInputClassName(isEditingLocked)}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-500">
-                        원점수
-                      </label>
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.rawScore}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(
-                            row.id,
-                            "rawScore",
-                            e.currentTarget.value
-                          )
-                        }
-                        placeholder="선택"
-                        min={0}
-                        max={100}
-                        step={0.1}
-                        className={compactInputClassName(isEditingLocked)}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-500">
-                        평균
-                      </label>
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.averageScore}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(
-                            row.id,
-                            "averageScore",
-                            e.currentTarget.value
-                          )
-                        }
-                        placeholder="선택"
-                        step={0.1}
-                        className={compactInputClassName(isEditingLocked)}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-500">
-                        표준편차
-                      </label>
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.standardDeviation}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(
-                            row.id,
-                            "standardDeviation",
-                            e.currentTarget.value
-                          )
-                        }
-                        placeholder="선택"
-                        step={0.1}
-                        className={compactInputClassName(isEditingLocked)}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-500">
-                        등급
-                      </label>
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.grade}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(row.id, "grade", e.currentTarget.value)
-                        }
-                        placeholder="선택"
-                        min={1}
-                        max={9}
-                        step={0.1}
-                        className={compactInputClassName(isEditingLocked)}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-500">
-                        성취도
-                      </label>
-                      <select
-                        disabled={isEditingLocked}
-                        value={row.achievement}
-                        onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-                          handleChange(
-                            row.id,
-                            "achievement",
-                            e.currentTarget.value
-                          )
-                        }
-                        className={compactInputClassName(isEditingLocked)}
-                      >
-                        <option value="">선택</option>
-                        {ACHIEVEMENTS.map((achievement) => (
-                          <option key={achievement} value={achievement}>
-                            {achievement}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-500">
-                        재적수
-                      </label>
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.enrolledStudentCount}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(
-                            row.id,
-                            "enrolledStudentCount",
-                            e.currentTarget.value
-                          )
-                        }
-                        placeholder="선택"
-                        min={0}
-                        step={1}
-                        className={compactInputClassName(isEditingLocked)}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-500">
-                        A비율
-                      </label>
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.achievementARatio}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(
-                            row.id,
-                            "achievementARatio",
-                            e.currentTarget.value
-                          )
-                        }
-                        placeholder="선택"
-                        min={0}
-                        max={100}
-                        step={0.1}
-                        className={compactInputClassName(isEditingLocked)}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-500">
-                        B비율
-                      </label>
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.achievementBRatio}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(
-                            row.id,
-                            "achievementBRatio",
-                            e.currentTarget.value
-                          )
-                        }
-                        placeholder="선택"
-                        min={0}
-                        max={100}
-                        step={0.1}
-                        className={compactInputClassName(isEditingLocked)}
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-bold text-slate-500">
-                        C비율
-                      </label>
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.achievementCRatio}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(
-                            row.id,
-                            "achievementCRatio",
-                            e.currentTarget.value
-                          )
-                        }
-                        placeholder="선택"
-                        min={0}
-                        max={100}
-                        step={0.1}
-                        className={compactInputClassName(isEditingLocked)}
-                      />
+                            return (
+                              <tr key={row.id} className="border-t border-slate-100 align-top">
+                                <td className="px-1 py-1.5 align-top text-[10px] font-bold text-slate-500">{rowIndex + 1}</td>
+                                <td className="px-1 py-1.5 align-top">
+                                  <select
+                                    disabled={isLocked}
+                                    value={row.subjectGroup}
+                                    onChange={(e: ChangeEvent<HTMLSelectElement>) =>
+                                      handleChange(term, row.id, "subjectGroup", e.currentTarget.value)
+                                    }
+                                    className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 disabled:bg-slate-50 disabled:text-slate-500"
+                                  >
+                                    <option value="">선택</option>
+                                    {subjectGroups.map((group) => (
+                                      <option key={group.id} value={group.name}>
+                                        {group.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </td>
+                                <td className="px-1 py-1.5 align-top">
+                                  <select
+                                    disabled={isLocked}
+                                    value={row.completionType}
+                                    onChange={(e: ChangeEvent<HTMLSelectElement>) =>
+                                      handleChange(term, row.id, "completionType", e.currentTarget.value)
+                                    }
+                                    className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 disabled:bg-slate-50 disabled:text-slate-500"
+                                  >
+                                    <option value="">선택</option>
+                                    {availableCompletionTypes.map((typeName) => (
+                                      <option key={typeName} value={typeName}>
+                                        {typeName}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </td>
+                                <td className="px-1 py-1.5 align-top">
+                                  <input
+                                    type="text"
+                                    list={subjectNameDatalistId}
+                                    disabled={isLocked}
+                                    value={row.subjectName}
+                                    onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                                      handleChange(term, row.id, "subjectName", e.currentTarget.value)
+                                    }
+                                    placeholder={availableSubjectNames.length > 0 ? "선택/직접입력" : "직접 입력"}
+                                    className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 placeholder:text-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+                                  />
+                                  <datalist id={subjectNameDatalistId}>
+                                    {availableSubjectNames.map((subjectName) => (
+                                      <option key={subjectName} value={subjectName} />
+                                    ))}
+                                  </datalist>
+                                </td>
+                                {[
+                                  { key: "credits", min: 1, max: 10, step: 0.1, placeholder: "3" },
+                                  { key: "rawScore", min: 0, max: 100, step: 0.1, placeholder: "선택" },
+                                  { key: "averageScore", step: 0.1, placeholder: "선택" },
+                                ].map((field) => (
+                                  <td key={field.key} className="px-1 py-1.5 align-top">
+                                    <input
+                                      type="number"
+                                      disabled={isLocked}
+                                      value={row[field.key as EditableGradeField]}
+                                      onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                                        handleChange(term, row.id, field.key as EditableGradeField, e.currentTarget.value)
+                                      }
+                                      placeholder={field.placeholder}
+                                      min={field.min}
+                                      max={field.max}
+                                      step={field.step}
+                                      className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 placeholder:text-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+                                    />
+                                  </td>
+                                ))}
+                                <td className="px-1 py-1.5 align-top">
+                                  <select
+                                    disabled={isLocked}
+                                    value={row.achievement}
+                                    onChange={(e: ChangeEvent<HTMLSelectElement>) =>
+                                      handleChange(term, row.id, "achievement", e.currentTarget.value)
+                                    }
+                                    className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 disabled:bg-slate-50 disabled:text-slate-500"
+                                  >
+                                    <option value="">선택</option>
+                                    {ACHIEVEMENTS.map((achievement) => (
+                                      <option key={achievement} value={achievement}>
+                                        {achievement}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </td>
+                                {[
+                                  { key: "achievementARatio", min: 0, max: 100, step: 0.1, placeholder: "선택" },
+                                  { key: "achievementBRatio", min: 0, max: 100, step: 0.1, placeholder: "선택" },
+                                  { key: "achievementCRatio", min: 0, max: 100, step: 0.1, placeholder: "선택" },
+                                  { key: "achievementDRatio", min: 0, max: 100, step: 0.1, placeholder: "선택" },
+                                  { key: "achievementERatio", min: 0, max: 100, step: 0.1, placeholder: "선택" },
+                                  { key: "grade", min: 1, max: 9, step: 0.1, placeholder: "선택" },
+                                  { key: "enrolledStudentCount", min: 0, step: 1, placeholder: "선택" },
+                                ].map((field) => (
+                                  <td key={field.key} className="px-1 py-1.5 align-top">
+                                    <input
+                                      type="number"
+                                      disabled={isLocked}
+                                      value={row[field.key as EditableGradeField]}
+                                      onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                                        handleChange(term, row.id, field.key as EditableGradeField, e.currentTarget.value)
+                                      }
+                                      placeholder={field.placeholder}
+                                      min={field.min}
+                                      max={field.max}
+                                      step={field.step}
+                                      className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 placeholder:text-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
+                                    />
+                                  </td>
+                                ))}
+                                <td className="px-1 py-1.5 align-top">
+                                  {!isLocked && termRows.length > 1 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteRow(term, row.id)}
+                                      className="inline-flex h-7 items-center justify-center rounded-md border border-red-100 bg-red-50 px-2 text-[10px] font-bold text-red-500 transition hover:bg-red-100"
+                                    >
+                                      삭제
+                                    </button>
+                                  ) : null}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="mt-3 hidden rounded-2xl border border-slate-200 xl:block">
-          <table className="w-full table-fixed text-[10px] leading-tight lg:text-[11px]">
-            <colgroup>
-              <col className="w-[8%]" />
-              <col className="w-[8%]" />
-              <col className="w-[8%]" />
-              <col className="w-[13%]" />
-              <col className="w-[5.5%]" />
-              <col className="w-[5.5%]" />
-              <col className="w-[6.5%]" />
-              <col className="w-[7%]" />
-              <col className="w-[5.5%]" />
-              <col className="w-[5.5%]" />
-              <col className="w-[6.5%]" />
-              <col className="w-[5.5%]" />
-              <col className="w-[5.5%]" />
-              <col className="w-[5.5%]" />
-              <col className="w-[5%]" />
-            </colgroup>
-
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50">
-                {[
-                  "학년학기",
-                  "교과",
-                  "이수구분",
-                  "과목명",
-                  "학점",
-                  "원점수",
-                  "평균",
-                  "표준편차",
-                  "등급",
-                  "성취도",
-                  "재적수",
-                  "A비율",
-                  "B비율",
-                  "C비율",
-                  "",
-                ].map((col, index) => (
-                  <th
-                    key={`${col}-${index}`}
-                    className="whitespace-nowrap px-1 py-2 text-left text-[10px] font-bold tracking-tight text-slate-500"
-                  >
-                    {col}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-
-            <tbody className="divide-y divide-slate-100">
-              {rows.map((row) => {
-                const availableCompletionTypes =
-                  getAvailableCompletionTypesBySubjectGroup(
-                    row.subjectGroup,
-                    completionTypes,
-                    subjectCatalog
-                  );
-                const availableSubjectNames = getAvailableSubjectNames(row);
-                const subjectNameDatalistId = `subject-name-options-${row.id}`;
-
-                return (
-                  <tr key={row.id} className="hover:bg-slate-50">
-                    <td className="px-1 py-1.5 align-top">
-                      <select
-                        disabled={isEditingLocked}
-                        value={row.academicTerm}
-                        onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-                          handleChange(
-                            row.id,
-                            "academicTerm",
-                            e.currentTarget.value
-                          )
-                        }
-                        className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 disabled:bg-slate-50 disabled:text-slate-500"
-                      >
-                        <option value="">선택</option>
-                        {ACADEMIC_TERMS.map((term) => (
-                          <option key={term} value={term}>
-                            {term}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-
-                    <td className="px-1 py-1.5 align-top">
-                      <select
-                        disabled={isEditingLocked}
-                        value={row.subjectGroup}
-                        onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-                          handleChange(
-                            row.id,
-                            "subjectGroup",
-                            e.currentTarget.value
-                          )
-                        }
-                        className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 disabled:bg-slate-50 disabled:text-slate-500"
-                      >
-                        <option value="">선택</option>
-                        {subjectGroups.map((group) => (
-                          <option key={group.id} value={group.name}>
-                            {group.name}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-
-                    <td className="px-1 py-1.5 align-top">
-                      <select
-                        disabled={isEditingLocked}
-                        value={row.completionType}
-                        onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-                          handleChange(
-                            row.id,
-                            "completionType",
-                            e.currentTarget.value
-                          )
-                        }
-                        className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 disabled:bg-slate-50 disabled:text-slate-500"
-                      >
-                        <option value="">선택</option>
-                        {availableCompletionTypes.map((typeName) => (
-                          <option key={typeName} value={typeName}>
-                            {typeName}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-
-                    <td className="px-1 py-1.5 align-top">
-                      <input
-                        type="text"
-                        list={subjectNameDatalistId}
-                        disabled={isEditingLocked}
-                        value={row.subjectName}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(
-                            row.id,
-                            "subjectName",
-                            e.currentTarget.value
-                          )
-                        }
-                        placeholder={
-                          availableSubjectNames.length > 0
-                            ? "선택/직접입력"
-                            : "직접 입력"
-                        }
-                        className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 placeholder:text-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
-                      />
-                      <datalist id={subjectNameDatalistId}>
-                        {availableSubjectNames.map((subjectName) => (
-                          <option key={subjectName} value={subjectName} />
-                        ))}
-                      </datalist>
-                    </td>
-
-                    <td className="px-1 py-1.5 align-top">
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.credits}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(row.id, "credits", e.currentTarget.value)
-                        }
-                        placeholder="3"
-                        min={1}
-                        max={10}
-                        step={0.1}
-                        className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 placeholder:text-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
-                      />
-                    </td>
-
-                    <td className="px-1 py-1.5 align-top">
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.rawScore}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(
-                            row.id,
-                            "rawScore",
-                            e.currentTarget.value
-                          )
-                        }
-                        placeholder="선택"
-                        min={0}
-                        max={100}
-                        step={0.1}
-                        className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 placeholder:text-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
-                      />
-                    </td>
-
-                    <td className="px-1 py-1.5 align-top">
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.averageScore}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(
-                            row.id,
-                            "averageScore",
-                            e.currentTarget.value
-                          )
-                        }
-                        placeholder="선택"
-                        step={0.1}
-                        className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 placeholder:text-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
-                      />
-                    </td>
-
-                    <td className="px-1 py-1.5 align-top">
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.standardDeviation}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(
-                            row.id,
-                            "standardDeviation",
-                            e.currentTarget.value
-                          )
-                        }
-                        placeholder="선택"
-                        step={0.1}
-                        className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 placeholder:text-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
-                      />
-                    </td>
-
-                    <td className="px-1 py-1.5 align-top">
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.grade}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(row.id, "grade", e.currentTarget.value)
-                        }
-                        placeholder="선택"
-                        min={1}
-                        max={9}
-                        step={0.1}
-                        className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 placeholder:text-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
-                      />
-                    </td>
-
-                    <td className="px-1 py-1.5 align-top">
-                      <select
-                        disabled={isEditingLocked}
-                        value={row.achievement}
-                        onChange={(e: ChangeEvent<HTMLSelectElement>) =>
-                          handleChange(
-                            row.id,
-                            "achievement",
-                            e.currentTarget.value
-                          )
-                        }
-                        className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 disabled:bg-slate-50 disabled:text-slate-500"
-                      >
-                        <option value="">선택</option>
-                        {ACHIEVEMENTS.map((achievement) => (
-                          <option key={achievement} value={achievement}>
-                            {achievement}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-
-                    <td className="px-1 py-1.5 align-top">
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.enrolledStudentCount}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(
-                            row.id,
-                            "enrolledStudentCount",
-                            e.currentTarget.value
-                          )
-                        }
-                        placeholder="선택"
-                        min={0}
-                        step={1}
-                        className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 placeholder:text-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
-                      />
-                    </td>
-
-                    <td className="px-1 py-1.5 align-top">
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.achievementARatio}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(
-                            row.id,
-                            "achievementARatio",
-                            e.currentTarget.value
-                          )
-                        }
-                        placeholder="선택"
-                        min={0}
-                        max={100}
-                        step={0.1}
-                        className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 placeholder:text-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
-                      />
-                    </td>
-
-                    <td className="px-1 py-1.5 align-top">
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.achievementBRatio}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(
-                            row.id,
-                            "achievementBRatio",
-                            e.currentTarget.value
-                          )
-                        }
-                        placeholder="선택"
-                        min={0}
-                        max={100}
-                        step={0.1}
-                        className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 placeholder:text-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
-                      />
-                    </td>
-
-                    <td className="px-1 py-1.5 align-top">
-                      <input
-                        type="number"
-                        disabled={isEditingLocked}
-                        value={row.achievementCRatio}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                          handleChange(
-                            row.id,
-                            "achievementCRatio",
-                            e.currentTarget.value
-                          )
-                        }
-                        placeholder="선택"
-                        min={0}
-                        max={100}
-                        step={0.1}
-                        className="w-full rounded-md border border-slate-200 bg-white px-1.5 py-1 text-[10px] text-slate-800 placeholder:text-slate-400 disabled:bg-slate-50 disabled:text-slate-500"
-                      />
-                    </td>
-
-                    <td className="px-1 py-1.5 align-top">
-                      {!isEditingLocked && rows.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteRow(row.id)}
-                          className="w-full rounded-md border border-red-100 bg-red-50 px-1.5 py-1 text-[10px] font-bold text-red-500 transition hover:bg-red-100"
-                        >
-                          삭제
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center">
-            {!isEditingLocked && (
-              <button
-                type="button"
-                onClick={handleAddRow}
-                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-blue-700 transition hover:bg-blue-100"
-              >
-                + 행 추가
-              </button>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
-            {pageMessage?.tone === "success" && (
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
-                {pageMessage.text}
-              </div>
-            )}
-
-            <div className="min-h-[24px] text-sm font-semibold text-amber-700">
-              성적 확인 후에는 대학별 성적 환산이 시작되므로, 성적 수정을 할 수
-              없습니다.
-            </div>
-
-            {!isConfirmed && lockedInputMethod !== "EXCEL" && (
-              <button
-                type="button"
-                onClick={handleConfirm}
-                disabled={
-                  !hasAnyInput ||
-                  isSubmitting ||
-                  isLoadingSavedRows ||
-                  isLoadingOptions
-                }
-                className="inline-flex items-center gap-2 rounded-xl bg-[linear-gradient(135deg,#0f172a_0%,#1d4ed8_100%)] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {isSubmitting ? "저장 중..." : "성적 확인"}
-              </button>
-            )}
-
-            {isConfirmed && (
-              <button
-                type="button"
-                disabled
-                className="inline-flex items-center gap-2 rounded-xl border border-amber-400 bg-amber-400 px-5 py-2.5 text-sm font-bold text-white shadow-sm opacity-70"
-              >
-                확인 완료
-              </button>
-            )}
-          </div>
+                )}
+              </section>
+            );
+          })}
         </div>
       </section>
     </div>

@@ -3,7 +3,11 @@ type SocialScienceSelectionMode = "combined_subjects" | "best_group";
 type CareerSocialScienceSelectionMode = "separate" | "best_group";
 type SubjectCalculationMode = "integrated" | "separate_weighted";
 type IntegratedSelectionMode = "count_limit" | "all_selected";
-type FinalFormulaValueKey = "commonScore" | "careerScore" | "attendanceScore";
+type FinalFormulaValueKey =
+  | "commonScore"
+  | "careerScore"
+  | "attendanceScore"
+  | "creditSum";
 
 const commonSubjectKeys = [
   "국어",
@@ -22,6 +26,9 @@ type CommonSubjectSelections = Record<CommonSubjectKey, boolean>;
 type CommonUseAllSubjects = Record<CommonSubjectKey, boolean>;
 type CommonReflectionCounts = Record<CommonSubjectKey, string>;
 type CommonWeights = Record<CommonSubjectKey, string>;
+type CommonRankWeights = Record<string, string>;
+type CommonWeightMode = "by_subject" | "by_rank";
+type CommonSelectionMode = "per_subject_count" | "top_n_across_selected_subjects";
 
 type CareerSubjectKey =
   | "국어"
@@ -34,7 +41,10 @@ type CareerSubjectKey =
 type CareerSubjectSelections = Record<CareerSubjectKey, boolean>;
 type CareerUseAllSubjects = Record<CareerSubjectKey, boolean>;
 type CareerReflectionCounts = Record<CareerSubjectKey, string>;
+type CareerSelectionMode = "per_subject_count" | "top_n_across_selected_subjects";
 type CareerAchievementScoreMode = "direct_score" | "ratio_grade";
+type CareerAchievementAutoGradeMode = "manual" | "fixed_ratio_percentile_auto";
+type CareerAchievementAutoGradeRatios = Record<"A" | "B" | "C", string>;
 type AchievementRatioScoreRow = {
   grade: string;
   ratio: string;
@@ -61,9 +71,13 @@ type TestScoreRow = {
   standardDeviation: string;
   achievement: string;
   grade: string;
+  achievementARatio: string;
+  achievementBRatio: string;
+  achievementCRatio: string;
 };
 
 type TestScoreAttendance = {
+  absence?: string;
   absenceDays?: string;
   lateness?: string;
   earlyLeave?: string;
@@ -75,21 +89,33 @@ type SaveUniversityConversionPayloadLike = {
   integratedSelectionMode?: IntegratedSelectionMode;
   integratedTotalReflectionCount?: string;
   integratedMaxCareerReflectionCount?: string;
+  integratedMaxPerSubjectReflectionCount?: string;
+  integratedKoreanEnglishMathReflectionCount?: string;
+  integratedKoreanMathReflectionCount?: string;
   integratedCareerMaxReflectionCount?: string;
 
   commonSubjectSelections?: Record<string, boolean>;
   commonUseAllSubjects?: Record<string, boolean>;
   commonReflectionCounts?: Record<string, string>;
   commonWeights?: Record<string, string>;
+  commonWeightMode?: CommonWeightMode;
+  commonRankWeights?: Record<string, string>;
+  commonSelectionMode?: CommonSelectionMode;
+  commonTopReflectionCount?: string;
+  commonMaxPerSubjectReflectionCount?: string;
   gradeScoreMap?: Record<string | number, string>;
 
   careerSubjectSelections?: Partial<CareerSubjectSelections>;
   careerUseAllSubjects?: Partial<CareerUseAllSubjects>;
   careerReflectionCounts?: Partial<CareerReflectionCounts>;
+  careerSelectionMode?: CareerSelectionMode;
+  careerTopReflectionCount?: string;
   careerAchievementScores?: Record<string, string>;
   careerAchievementFormulaName?: string;
   careerAchievementFormulaBody?: string;
   careerAchievementScoreMode?: CareerAchievementScoreMode;
+  careerAchievementAutoGradeMode?: CareerAchievementAutoGradeMode;
+  careerAchievementAutoGradeRatios?: CareerAchievementAutoGradeRatios;
   achievementRatioScoreRows?: AchievementRatioScoreRow[];
 
   attendanceRows?: AttendanceRow[];
@@ -97,6 +123,23 @@ type SaveUniversityConversionPayloadLike = {
   formulaName?: string;
   formulaBody?: string;
   formulaMemo?: string;
+
+  scoreTableBinding?: {
+    applyMode?: "NONE" | "INTEGRATED_AVERAGE_TO_BASE_SCORE";
+    sourceMetric?: "INTEGRATED_AVERAGE_SCORE" | "COMMON_SCORE";
+    baseColumn?: "SCORE_1000" | "SCORE_700" | "SCORE_400" | "SCORE_200" | "SCORE_150";
+  };
+  scoreTableRows?: Array<{
+    minScore?: number | string | null;
+    maxScore?: number | string | null;
+    finalGrade?: number | string | null;
+    score1000?: number | string | null;
+    score700?: number | string | null;
+    score400?: number | string | null;
+    score200?: number | string | null;
+    score150?: number | string | null;
+    sortOrder?: number | string | null;
+  }>;
 
   applyCustomCommonFormula?: boolean;
   commonCustomFormulaBody?: string;
@@ -112,6 +155,7 @@ type SaveUniversityConversionPayloadLike = {
     applyUnitWeight?: boolean;
     applyCommonWeight?: boolean;
     applyConvertedScore?: boolean;
+    includeCommonGeneralSubjects?: boolean;
     includeCommonSubjects?: boolean;
     includeRegularElectiveSubjects?: boolean;
     includeGeneralSelectionSubjects?: boolean;
@@ -120,6 +164,8 @@ type SaveUniversityConversionPayloadLike = {
     includeSpecializedSubjects?: boolean;
     applyCareerBonus?: boolean;
     includeAttendance?: boolean;
+    careerMissingSubjectScoreAsZero?: boolean;
+    useGradeForCareerSubjectWithGradeInIntegrated?: boolean;
   };
 
   calculatedSummary?: {
@@ -141,6 +187,9 @@ export type ConversionRuleTestScoreRowLike = {
   academicTermLabel?: string | null;
   subjectGroupSnapshot?: string | null;
   completionTypeSnapshot?: string | null;
+  subjectGroup?: string | null;
+  completionType?: string | null;
+  academicTerm?: string | null;
   subjectName?: string | null;
   credits?: number | string | null;
   rawScore?: number | string | null;
@@ -148,12 +197,16 @@ export type ConversionRuleTestScoreRowLike = {
   standardDeviation?: number | string | null;
   achievement?: string | null;
   grade?: number | string | null;
+  achievementARatio?: number | string | null;
+  achievementBRatio?: number | string | null;
+  achievementCRatio?: number | string | null;
   schoolYear?: number | null;
   semester?: number | null;
 };
 
 export type ConversionRuleTestAttendanceLike =
   | {
+      absence?: number | string | null;
       absenceDays?: number | string | null;
       lateness?: number | string | null;
       earlyLeave?: number | string | null;
@@ -196,6 +249,11 @@ const commonSubjectProcessingOrder: readonly CommonSubjectKey[] = [
   "사회/과학",
   "기타과목",
 ] as const;
+
+const commonRankWeightKeys = Array.from(
+  { length: commonSubjectKeys.length },
+  (_, index) => String(index + 1)
+);
 
 const careerSubjectKeys: readonly CareerSubjectKey[] = [
   "국어",
@@ -262,14 +320,41 @@ const FINAL_FORMULA_TOKEN_ALIASES: Record<
     "전문교과반영점수",
   ],
   attendanceScore: ["출결 반영점수", "출결반영점수"],
+  creditSum: [
+    "이수학점 합",
+    "이수학점합",
+    "이수단위 합",
+    "이수단위합",
+    "반영 교과 이수학점 합",
+    "반영교과이수학점합",
+    "반영 교과의 이수학점 합",
+    "반영교과의이수학점합",
+    "반영 교과 이수단위 합",
+    "반영교과이수단위합",
+    "반영 교과의 이수단위 합",
+    "반영교과의이수단위합",
+  ],
 };
 
 const DEFAULT_SUBJECT_CALCULATION_MODE: SubjectCalculationMode =
   "separate_weighted";
 const DEFAULT_INTEGRATED_SELECTION_MODE: IntegratedSelectionMode =
   "count_limit";
+const DEFAULT_INTEGRATED_TOTAL_REFLECTION_COUNT = "12";
+const DEFAULT_INTEGRATED_MAX_CAREER_REFLECTION_COUNT = "0";
+const DEFAULT_INTEGRATED_MAX_PER_SUBJECT_REFLECTION_COUNT = "0";
+const DEFAULT_INTEGRATED_KOREAN_ENGLISH_MATH_REFLECTION_COUNT = "0";
+const DEFAULT_INTEGRATED_KOREAN_MATH_REFLECTION_COUNT = "0";
 const DEFAULT_CAREER_SOCIAL_SCIENCE_SELECTION_MODE: CareerSocialScienceSelectionMode =
   "separate";
+const DEFAULT_COMMON_SELECTION_MODE: CommonSelectionMode =
+  "per_subject_count";
+const DEFAULT_COMMON_WEIGHT_MODE: CommonWeightMode = "by_subject";
+const DEFAULT_COMMON_TOP_REFLECTION_COUNT = "3";
+const DEFAULT_COMMON_MAX_PER_SUBJECT_REFLECTION_COUNT = "0";
+const DEFAULT_CAREER_SELECTION_MODE: CareerSelectionMode =
+  "per_subject_count";
+const DEFAULT_CAREER_TOP_REFLECTION_COUNT = "3";
 
 function resolveEffectiveCareerSocialScienceSelectionMode(options: {
   subjectCalculationMode: SubjectCalculationMode;
@@ -285,6 +370,45 @@ function resolveEffectiveCareerSocialScienceSelectionMode(options: {
 
   return options.careerSocialScienceSelectionMode;
 }
+
+function isCommonSelectionMode(value: unknown): value is CommonSelectionMode {
+  return value === "per_subject_count" || value === "top_n_across_selected_subjects";
+}
+
+function isCommonWeightMode(value: unknown): value is CommonWeightMode {
+  return value === "by_subject" || value === "by_rank";
+}
+
+function isCareerSelectionMode(value: unknown): value is CareerSelectionMode {
+  return value === "per_subject_count" || value === "top_n_across_selected_subjects";
+}
+
+type ScoreTableApplyMode = "NONE" | "INTEGRATED_AVERAGE_TO_BASE_SCORE";
+type ScoreTableSourceMetric = "INTEGRATED_AVERAGE_SCORE" | "COMMON_SCORE";
+type ScoreTableBaseColumn =
+  | "SCORE_1000"
+  | "SCORE_700"
+  | "SCORE_400"
+  | "SCORE_200"
+  | "SCORE_150";
+
+type NormalizedScoreTableBinding = {
+  applyMode: ScoreTableApplyMode;
+  sourceMetric: ScoreTableSourceMetric;
+  baseColumn: ScoreTableBaseColumn;
+};
+
+type NormalizedScoreTableRow = {
+  minScore: number;
+  maxScore: number;
+  finalGrade: number;
+  score1000: number;
+  score700: number;
+  score400: number;
+  score200: number;
+  score150: number;
+  sortOrder: number;
+};
 
 function createBooleanMap<T extends string>(
   keys: readonly T[],
@@ -323,6 +447,160 @@ function parseNumber(value: string | null | undefined) {
   if (!cleaned) return null;
   const parsed = Number(cleaned);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parseFlexibleNumber(value: unknown) {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+
+  if (typeof value === "string") {
+    return parseNumber(value);
+  }
+
+  return null;
+}
+
+function normalizeScoreTableBinding(value: unknown): NormalizedScoreTableBinding {
+  const record = typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+
+  const applyMode =
+    record["applyMode"] === "INTEGRATED_AVERAGE_TO_BASE_SCORE"
+      ? "INTEGRATED_AVERAGE_TO_BASE_SCORE"
+      : "NONE";
+  const sourceMetric: ScoreTableSourceMetric =
+    record["sourceMetric"] === "COMMON_SCORE"
+      ? "COMMON_SCORE"
+      : "INTEGRATED_AVERAGE_SCORE";
+  const baseColumn =
+    record["baseColumn"] === "SCORE_700" ||
+    record["baseColumn"] === "SCORE_400" ||
+    record["baseColumn"] === "SCORE_200" ||
+    record["baseColumn"] === "SCORE_150"
+      ? (record["baseColumn"] as ScoreTableBaseColumn)
+      : "SCORE_1000";
+
+  return {
+    applyMode,
+    sourceMetric,
+    baseColumn,
+  };
+}
+
+function normalizeScoreTableRows(value: unknown): NormalizedScoreTableRow[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value
+    .map((row) => {
+      if (typeof row !== "object" || row == null || Array.isArray(row)) {
+        return null;
+      }
+
+      const record = row as Record<string, unknown>;
+      const minScore = parseFlexibleNumber(record["minScore"]);
+      const maxScore = parseFlexibleNumber(record["maxScore"]);
+      const finalGrade = parseFlexibleNumber(record["finalGrade"]);
+      const score1000 = parseFlexibleNumber(record["score1000"]);
+      const score700 = parseFlexibleNumber(record["score700"]);
+      const score400 = parseFlexibleNumber(record["score400"]);
+      const score200 = parseFlexibleNumber(record["score200"]);
+      const score150 = parseFlexibleNumber(record["score150"]);
+      const sortOrder = parseFlexibleNumber(record["sortOrder"]);
+
+      if (
+        minScore == null ||
+        maxScore == null ||
+        finalGrade == null ||
+        score1000 == null ||
+        score700 == null ||
+        score400 == null ||
+        score200 == null ||
+        score150 == null ||
+        sortOrder == null
+      ) {
+        return null;
+      }
+
+      return {
+        minScore,
+        maxScore,
+        finalGrade,
+        score1000,
+        score700,
+        score400,
+        score200,
+        score150,
+        sortOrder: Math.trunc(sortOrder),
+      } satisfies NormalizedScoreTableRow;
+    })
+    .filter((row): row is NormalizedScoreTableRow => row != null)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+function getScoreTableBaseColumnValue(
+  row: NormalizedScoreTableRow,
+  baseColumn: ScoreTableBaseColumn
+) {
+  switch (baseColumn) {
+    case "SCORE_700":
+      return row.score700;
+    case "SCORE_400":
+      return row.score400;
+    case "SCORE_200":
+      return row.score200;
+    case "SCORE_150":
+      return row.score150;
+    case "SCORE_1000":
+    default:
+      return row.score1000;
+  }
+}
+
+function resolveScoreTableMappedResult(options: {
+  subjectCalculationMode: SubjectCalculationMode;
+  integratedAverageScore: number | null;
+  commonScore: number;
+  scoreTableBinding: NormalizedScoreTableBinding;
+  scoreTableRows: NormalizedScoreTableRow[];
+}) {
+  if (options.scoreTableBinding.applyMode !== "INTEGRATED_AVERAGE_TO_BASE_SCORE") {
+    return null;
+  }
+
+  const sourceScore =
+    options.subjectCalculationMode === "integrated"
+      ? options.scoreTableBinding.sourceMetric === "INTEGRATED_AVERAGE_SCORE"
+        ? options.integratedAverageScore
+        : null
+      : options.scoreTableBinding.sourceMetric === "COMMON_SCORE"
+      ? options.commonScore
+      : null;
+
+  if (sourceScore == null) {
+    return null;
+  }
+
+  const matchedRow = options.scoreTableRows.find(
+    (row) => sourceScore >= row.minScore && sourceScore <= row.maxScore
+  );
+
+  if (!matchedRow) {
+    return null;
+  }
+
+  return {
+    sourceMetric: options.scoreTableBinding.sourceMetric,
+    sourceScore,
+    finalGrade: matchedRow.finalGrade,
+    finalScore: getScoreTableBaseColumnValue(
+      matchedRow,
+      options.scoreTableBinding.baseColumn
+    ),
+  };
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -384,6 +662,11 @@ function getReflectionCount(value: string | null | undefined) {
   return Math.max(0, Math.floor(parsed));
 }
 
+function isAllSubjectCountValue(value: string | null | undefined) {
+  const normalized = normalizeText(value).replace(/\s+/g, "");
+  return normalized === "전과목" || normalized === "전체";
+}
+
 function getPercentWeight(value: string | null | undefined) {
   const parsed = parseNumber(value ?? "");
   if (parsed == null) return 1;
@@ -428,6 +711,7 @@ function normalizeFinalFormulaExpression(
     commonScore: number;
     careerScore: number;
     attendanceScore: number;
+    creditSum: number;
   }
 ) {
   const trimmedFormula = normalizeText(formula);
@@ -456,6 +740,12 @@ function normalizeFinalFormulaExpression(
     values.attendanceScore
   );
 
+  expression = replaceFinalFormulaTokenAliases(
+    expression,
+    FINAL_FORMULA_TOKEN_ALIASES.creditSum,
+    values.creditSum
+  );
+
   expression = expression.replace(/\s+/g, "");
 
   if (!expression) {
@@ -479,6 +769,7 @@ function evaluateFinalFormula(
     commonScore: number;
     careerScore: number;
     attendanceScore: number;
+    creditSum: number;
   }
 ) {
   const normalizedExpression = normalizeFinalFormulaExpression(formula, values);
@@ -666,6 +957,14 @@ function isScienceRow(row: TestScoreRow) {
   return rowGroup === "과학";
 }
 
+function isKoreanEnglishMathSubjectLabel(value: string) {
+  return value === "국어" || value === "영어" || value === "수학";
+}
+
+function isKoreanMathSubjectLabel(value: string) {
+  return value === "국어" || value === "수학";
+}
+
 function isSocialScienceRow(row: TestScoreRow) {
   const rowGroup = normalizeSubjectGroupLabel(row.subjectGroup);
   return rowGroup === "사회/과학";
@@ -737,10 +1036,12 @@ function isRegularElectiveSubjectRow(row: TestScoreRow) {
 
 function shouldIncludeCommonPoolRow(
   row: TestScoreRow,
+  includeCommonGeneralSubjects: boolean,
   includeCommonSubjects: boolean,
   includeRegularElectiveSubjects: boolean
 ) {
   if (isCareerOrSpecializedRow(row)) return true;
+  if (!includeCommonGeneralSubjects) return false;
   if (isCommonCurriculumRow(row)) return includeCommonSubjects;
   if (isRegularElectiveSubjectRow(row)) return includeRegularElectiveSubjects;
   return includeCommonSubjects || includeRegularElectiveSubjects;
@@ -925,7 +1226,9 @@ function getMatchedCareerSubjectLabelForSelection(
 function getCalculatedAttendanceAbsenceDays(
   attendance: TestScoreAttendance
 ): number | null {
-  const rawAbsence = parseNumber(attendance?.absenceDays ?? "");
+  const rawAbsence = parseNumber(
+    attendance?.absenceDays ?? attendance?.absence ?? ""
+  );
   const rawLateness = parseNumber(attendance?.lateness ?? "");
   const rawEarlyLeave = parseNumber(attendance?.earlyLeave ?? "");
   const rawOuting = parseNumber(attendance?.outing ?? "");
@@ -955,26 +1258,50 @@ function getAttendanceBaseScore(
 ): number | null {
   if (absenceDays == null) return null;
 
+  let previousUpperBound: number | null = null;
+
   for (const row of rows) {
     const score = parseNumber(row.score) ?? 0;
 
     if (row.labelType === "fixed") {
       const labelDays = parseNumber((row.label ?? "").replace("일", ""));
-      if (labelDays != null && absenceDays === labelDays) {
-        return score;
+      if (labelDays != null) {
+        if (absenceDays === labelDays) {
+          return score;
+        }
+        previousUpperBound = labelDays;
       }
+      continue;
     }
 
     if (row.labelType === "range") {
       const upper = parseNumber(row.upper);
-      if (upper != null && absenceDays <= upper) {
-        return score;
+      if (upper != null) {
+        const lowerExclusive = previousUpperBound;
+        const isWithinLowerBound =
+          lowerExclusive == null || absenceDays > lowerExclusive;
+        if (isWithinLowerBound && absenceDays <= upper) {
+          return score;
+        }
+        previousUpperBound = upper;
       }
+      continue;
     }
 
     if (row.labelType === "above") {
       const lower = parseNumber(row.lower);
-      if (lower != null && absenceDays >= lower) {
+      const lowerExclusiveFromInput =
+        lower != null ? Math.max(0, lower - 1) : null;
+      const lowerExclusiveCandidates = [
+        previousUpperBound,
+        lowerExclusiveFromInput,
+      ].filter((value): value is number => value != null && Number.isFinite(value));
+      const lowerExclusive =
+        lowerExclusiveCandidates.length > 0
+          ? Math.max(...lowerExclusiveCandidates)
+          : null;
+
+      if (lowerExclusive == null || absenceDays > lowerExclusive) {
         return score;
       }
     }
@@ -1020,19 +1347,99 @@ function getResolvedCommonBaseValue(
   return normalizedGrade;
 }
 
-function getCareerAchievementScore(
-  achievement: string,
-  careerAchievementScores: Record<string, string>
-) {
-  const manualScore = parseNumber(
-    careerAchievementScores[achievement.trim().toUpperCase()]
-  );
+type CareerAchievementResolutionOptions = {
+  scoreMode: CareerAchievementScoreMode;
+  autoGradeMode: CareerAchievementAutoGradeMode;
+  ratioRows: AchievementRatioScoreRow[];
+  gradeScoreMap: Record<number, string>;
+};
 
-  if (manualScore != null) {
-    return manualScore;
+function getRowAchievementRatio(
+  row: TestScoreRow,
+  level: "A" | "B" | "C"
+) {
+  if (level === "A") return parseNumber(row.achievementARatio);
+  if (level === "B") return parseNumber(row.achievementBRatio);
+  return parseNumber(row.achievementCRatio);
+}
+
+function resolveAutoCareerAchievementGradeForRow(
+  row: TestScoreRow,
+  ratioRows: AchievementRatioScoreRow[]
+) {
+  const achievement = row.achievement.trim().toUpperCase();
+
+  if (achievement === "A") {
+    return "1";
   }
 
-  const ratio = getAchievementRatio(achievement);
+  const aRatio = getRowAchievementRatio(row, "A");
+  const bRatio = getRowAchievementRatio(row, "B");
+  const cRatio = getRowAchievementRatio(row, "C");
+
+  if (achievement === "B") {
+    if (aRatio == null || bRatio == null) {
+      return "";
+    }
+
+    return resolveGradeFromAchievementPercentile(
+      aRatio + (aRatio + bRatio) / 100,
+      ratioRows
+    );
+  }
+
+  if (achievement === "C") {
+    if (aRatio == null || bRatio == null || cRatio == null) {
+      return "";
+    }
+
+    return resolveGradeFromAchievementPercentile(
+      aRatio + bRatio + (aRatio + bRatio + cRatio) / 100,
+      ratioRows
+    );
+  }
+
+  return "";
+}
+
+function getCareerAchievementScore(
+  row: TestScoreRow,
+  careerAchievementScores: Record<string, string>,
+  options: CareerAchievementResolutionOptions
+) {
+  const achievementKey = row.achievement.trim().toUpperCase();
+
+  if (options.scoreMode === "ratio_grade") {
+    const gradeInput =
+      options.autoGradeMode === "fixed_ratio_percentile_auto"
+        ? resolveAutoCareerAchievementGradeForRow(row, options.ratioRows)
+        : String(careerAchievementScores[achievementKey] ?? "");
+
+    const convertedScore = resolveAchievementRatioConvertedScore(
+      gradeInput,
+      options.ratioRows,
+      options.gradeScoreMap
+    );
+
+    if (convertedScore != null) {
+      return convertedScore;
+    }
+
+    if (
+      options.autoGradeMode === "fixed_ratio_percentile_auto" &&
+      ["A", "B", "C"].includes(achievementKey)
+    ) {
+      return null;
+    }
+  } else {
+    const manualScore = parseNumber(careerAchievementScores[achievementKey]);
+
+    if (manualScore != null) {
+      return manualScore;
+    }
+  }
+
+  const ratio = getAchievementRatio(row.achievement);
   if (ratio == null) {
     return null;
   }
@@ -1044,10 +1451,23 @@ function getResolvedSubjectBaseValue(
   row: TestScoreRow,
   gradeScoreMap: Record<number, string>,
   applyConvertedScore: boolean,
-  careerAchievementScores: Record<string, string>
+  careerAchievementScores: Record<string, string>,
+  careerAchievementOptions: CareerAchievementResolutionOptions
 ) {
+  const treatCareerGradeAsCommon =
+    (row as TestScoreRow & { __integratedTreatCareerGradeAsCommon?: boolean })
+      .__integratedTreatCareerGradeAsCommon === true;
+
+  if (treatCareerGradeAsCommon) {
+    return getResolvedCommonBaseValue(row, gradeScoreMap, applyConvertedScore);
+  }
+
   if (isCareerOrSpecializedRow(row)) {
-    return getCareerAchievementScore(row.achievement, careerAchievementScores);
+    return getCareerAchievementScore(
+      row,
+      careerAchievementScores,
+      careerAchievementOptions
+    );
   }
 
   return getResolvedCommonBaseValue(row, gradeScoreMap, applyConvertedScore);
@@ -1069,7 +1489,8 @@ function calculateSubjectAverageForRows(
   gradeScoreMap: Record<number, string>,
   applyConvertedScore: boolean,
   applyUnitWeight: boolean,
-  careerAchievementScores: Record<string, string>
+  careerAchievementScores: Record<string, string>,
+  careerAchievementOptions: CareerAchievementResolutionOptions
 ) {
   let numerator = 0;
   let denominator = 0;
@@ -1079,7 +1500,8 @@ function calculateSubjectAverageForRows(
       row,
       gradeScoreMap,
       applyConvertedScore,
-      careerAchievementScores
+      careerAchievementScores,
+      careerAchievementOptions
     );
 
     if (baseValue == null) continue;
@@ -1162,13 +1584,15 @@ function resolveBestGroupBucketFromRowSets(options: {
   applyConvertedScore: boolean;
   applyUnitWeight: boolean;
   careerAchievementScores: Record<string, string>;
+  careerAchievementOptions: CareerAchievementResolutionOptions;
 }): BestGroupBucket | null {
   const socialAverage = calculateSubjectAverageForRows(
     options.socialRows,
     options.gradeScoreMap,
     options.applyConvertedScore,
     options.applyUnitWeight,
-    options.careerAchievementScores
+    options.careerAchievementScores,
+    options.careerAchievementOptions
   );
 
   const scienceAverage = calculateSubjectAverageForRows(
@@ -1176,7 +1600,8 @@ function resolveBestGroupBucketFromRowSets(options: {
     options.gradeScoreMap,
     options.applyConvertedScore,
     options.applyUnitWeight,
-    options.careerAchievementScores
+    options.careerAchievementScores,
+    options.careerAchievementOptions
   );
 
   if (socialAverage == null && scienceAverage == null) {
@@ -1258,12 +1683,21 @@ function toClientRow(row: ConversionRuleTestScoreRowLike): TestScoreRow {
 
   const academicTerm =
     normalizeText(row.academicTermLabel) ||
+    normalizeText(row.academicTerm) ||
     [schoolYear, semester ? `${semester}학기` : ""].filter(Boolean).join(" ");
+
+  const subjectGroup =
+    normalizeText(row.subjectGroupSnapshot) ||
+    normalizeText(row.subjectGroup);
+
+  const completionType =
+    normalizeText(row.completionTypeSnapshot) ||
+    normalizeText(row.completionType);
 
   return {
     academicTerm,
-    subjectGroup: normalizeText(row.subjectGroupSnapshot),
-    completionType: normalizeText(row.completionTypeSnapshot),
+    subjectGroup,
+    completionType,
     subjectName: normalizeText(row.subjectName),
     credits: row.credits != null ? String(row.credits) : "",
     rawScore: row.rawScore != null ? String(row.rawScore) : "",
@@ -1272,6 +1706,12 @@ function toClientRow(row: ConversionRuleTestScoreRowLike): TestScoreRow {
       row.standardDeviation != null ? String(row.standardDeviation) : "",
     achievement: normalizeText(row.achievement),
     grade: row.grade != null ? String(row.grade) : "",
+    achievementARatio:
+      row.achievementARatio != null ? String(row.achievementARatio) : "",
+    achievementBRatio:
+      row.achievementBRatio != null ? String(row.achievementBRatio) : "",
+    achievementCRatio:
+      row.achievementCRatio != null ? String(row.achievementCRatio) : "",
   };
 }
 
@@ -1282,9 +1722,13 @@ function toClientAttendance(
     return null;
   }
 
+  const normalizedAbsenceValue =
+    attendance.absenceDays != null ? attendance.absenceDays : attendance.absence;
+
   return {
+    absence: attendance.absence != null ? String(attendance.absence) : "",
     absenceDays:
-      attendance.absenceDays != null ? String(attendance.absenceDays) : "",
+      normalizedAbsenceValue != null ? String(normalizedAbsenceValue) : "",
     lateness: attendance.lateness != null ? String(attendance.lateness) : "",
     earlyLeave:
       attendance.earlyLeave != null ? String(attendance.earlyLeave) : "",
@@ -1328,6 +1772,18 @@ function normalizeCommonWeights(
   const next = createStringMap(commonSubjectKeys, "");
   for (const key of commonSubjectKeys) {
     next[key] = incoming?.[key] ?? "";
+  }
+  return next;
+}
+
+function normalizeCommonRankWeights(
+  incoming?: Record<string, string>
+): CommonRankWeights {
+  const next = Object.fromEntries(
+    commonRankWeightKeys.map((rankKey) => [rankKey, ""])
+  ) as CommonRankWeights;
+  for (const rankKey of commonRankWeightKeys) {
+    next[rankKey] = incoming?.[rankKey] ?? "";
   }
   return next;
 }
@@ -1407,6 +1863,67 @@ function normalizeAchievementRatioScoreRows(
   });
 }
 
+function normalizeCareerAchievementAutoGradeRatios(
+  incoming?: Partial<CareerAchievementAutoGradeRatios> | null
+): CareerAchievementAutoGradeRatios {
+  return {
+    A: typeof incoming?.A === "string" ? incoming.A.trim() : "",
+    B: typeof incoming?.B === "string" ? incoming.B.trim() : "",
+    C: typeof incoming?.C === "string" ? incoming.C.trim() : "",
+  };
+}
+
+function resolveGradeFromAchievementPercentile(
+  percentile: number,
+  rows: AchievementRatioScoreRow[]
+) {
+  for (const row of rows) {
+    const matches = row.ratio.match(/(\d+(?:\.\d+)?)\s*~\s*(\d+(?:\.\d+)?)\s*%?/);
+    if (!matches) continue;
+
+    const min = Number(matches[1]);
+    const max = Number(matches[2]);
+
+    if (!Number.isFinite(min) || !Number.isFinite(max)) {
+      continue;
+    }
+
+    if (percentile >= min && percentile <= max) {
+      return String(clamp(Math.round(parseNumber(row.grade) ?? 0), 1, 9));
+    }
+  }
+
+  return "";
+}
+
+function resolveAutoCareerAchievementGradeInputs(
+  ratios: CareerAchievementAutoGradeRatios,
+  rows: AchievementRatioScoreRow[]
+): Record<string, string> {
+  const aRatio = parseNumber(ratios.A ?? "");
+  const bRatio = parseNumber(ratios.B ?? "");
+  const cRatio = parseNumber(ratios.C ?? "");
+
+  const result: Record<string, string> = {
+    A: "1",
+    B: "",
+    C: "",
+  };
+
+  if (aRatio == null || bRatio == null || cRatio == null) {
+    return result;
+  }
+
+  const bPercentile = aRatio + (aRatio + bRatio) / 100;
+  const cPercentile =
+    aRatio + bRatio + (aRatio + bRatio + cRatio) / 100;
+
+  result.B = resolveGradeFromAchievementPercentile(bPercentile, rows);
+  result.C = resolveGradeFromAchievementPercentile(cPercentile, rows);
+
+  return result;
+}
+
 function resolveAchievementRatioConvertedScore(
   gradeInput: string,
   rows: AchievementRatioScoreRow[],
@@ -1434,25 +1951,32 @@ function resolveCareerAchievementScoreInputs(
   scoreMode: CareerAchievementScoreMode,
   inputScores: Record<string, string>,
   ratioRows: AchievementRatioScoreRow[],
-  gradeScoreMap: Record<number, string>
+  gradeScoreMap: Record<number, string>,
+  autoGradeMode: CareerAchievementAutoGradeMode = "manual",
+  autoGradeRatios: CareerAchievementAutoGradeRatios = { A: "", B: "", C: "" }
 ) {
   if (scoreMode === "ratio_grade") {
+    const effectiveInputScores =
+      autoGradeMode === "fixed_ratio_percentile_auto"
+        ? resolveAutoCareerAchievementGradeInputs(autoGradeRatios, ratioRows)
+        : inputScores;
+
     return {
       A:
         resolveAchievementRatioConvertedScore(
-          inputScores.A ?? "",
+          effectiveInputScores.A ?? "",
           ratioRows,
           gradeScoreMap
         )?.toString() ?? "",
       B:
         resolveAchievementRatioConvertedScore(
-          inputScores.B ?? "",
+          effectiveInputScores.B ?? "",
           ratioRows,
           gradeScoreMap
         )?.toString() ?? "",
       C:
         resolveAchievementRatioConvertedScore(
-          inputScores.C ?? "",
+          effectiveInputScores.C ?? "",
           ratioRows,
           gradeScoreMap
         )?.toString() ?? "",
@@ -1475,7 +1999,19 @@ function normalizePayload(payload: SaveUniversityConversionPayloadLike) {
   const integratedMaxCareerReflectionCount =
     payload.integratedMaxCareerReflectionCount ??
     payload.integratedCareerMaxReflectionCount ??
-    "0";
+    DEFAULT_INTEGRATED_MAX_CAREER_REFLECTION_COUNT;
+
+  const integratedMaxPerSubjectReflectionCount =
+    payload.integratedMaxPerSubjectReflectionCount ??
+    DEFAULT_INTEGRATED_MAX_PER_SUBJECT_REFLECTION_COUNT;
+
+  const integratedKoreanEnglishMathReflectionCount =
+    payload.integratedKoreanEnglishMathReflectionCount ??
+    DEFAULT_INTEGRATED_KOREAN_ENGLISH_MATH_REFLECTION_COUNT;
+
+  const integratedKoreanMathReflectionCount =
+    payload.integratedKoreanMathReflectionCount ??
+    DEFAULT_INTEGRATED_KOREAN_MATH_REFLECTION_COUNT;
 
   const subjectCalculationMode =
     payload.subjectCalculationMode ?? DEFAULT_SUBJECT_CALCULATION_MODE;
@@ -1500,6 +2036,14 @@ function normalizePayload(payload: SaveUniversityConversionPayloadLike) {
       payload.achievementRatioScoreRows,
       normalizedGradeScoreMap
     );
+  const careerAchievementAutoGradeMode: CareerAchievementAutoGradeMode =
+    payload.careerAchievementAutoGradeMode === "fixed_ratio_percentile_auto"
+      ? "fixed_ratio_percentile_auto"
+      : "manual";
+  const careerAchievementAutoGradeRatios =
+    normalizeCareerAchievementAutoGradeRatios(
+      payload.careerAchievementAutoGradeRatios
+    );
   const effectiveCareerAchievementScores = resolveCareerAchievementScoreInputs(
     careerAchievementScoreMode,
     {
@@ -1508,7 +2052,9 @@ function normalizePayload(payload: SaveUniversityConversionPayloadLike) {
       C: String(payload.careerAchievementScores?.C ?? "70"),
     },
     normalizedAchievementRatioScoreRows,
-    normalizedGradeScoreMap
+    normalizedGradeScoreMap,
+    careerAchievementAutoGradeMode,
+    careerAchievementAutoGradeRatios
   );
 
   return {
@@ -1516,8 +2062,12 @@ function normalizePayload(payload: SaveUniversityConversionPayloadLike) {
     integratedSelectionMode:
       payload.integratedSelectionMode ?? DEFAULT_INTEGRATED_SELECTION_MODE,
     integratedTotalReflectionCount:
-      payload.integratedTotalReflectionCount ?? "12",
+      payload.integratedTotalReflectionCount ??
+      DEFAULT_INTEGRATED_TOTAL_REFLECTION_COUNT,
     integratedMaxCareerReflectionCount,
+    integratedMaxPerSubjectReflectionCount,
+    integratedKoreanEnglishMathReflectionCount,
+    integratedKoreanMathReflectionCount,
 
     commonSubjectSelections: normalizeCommonSubjectSelections(
       payload.commonSubjectSelections
@@ -1529,6 +2079,21 @@ function normalizePayload(payload: SaveUniversityConversionPayloadLike) {
       payload.commonReflectionCounts
     ),
     commonWeights: normalizeCommonWeights(payload.commonWeights),
+    commonWeightMode: isCommonWeightMode(payload.commonWeightMode)
+      ? payload.commonWeightMode
+      : DEFAULT_COMMON_WEIGHT_MODE,
+    commonRankWeights: normalizeCommonRankWeights(payload.commonRankWeights),
+    commonSelectionMode: isCommonSelectionMode(payload.commonSelectionMode)
+      ? payload.commonSelectionMode
+      : DEFAULT_COMMON_SELECTION_MODE,
+    commonTopReflectionCount:
+      typeof payload.commonTopReflectionCount === "string"
+        ? payload.commonTopReflectionCount
+        : DEFAULT_COMMON_TOP_REFLECTION_COUNT,
+    commonMaxPerSubjectReflectionCount:
+      typeof payload.commonMaxPerSubjectReflectionCount === "string"
+        ? payload.commonMaxPerSubjectReflectionCount
+        : DEFAULT_COMMON_MAX_PER_SUBJECT_REFLECTION_COUNT,
     gradeScoreMap: normalizedGradeScoreMap,
 
     careerSubjectSelections: normalizeCareerSubjectSelections(
@@ -1540,10 +2105,23 @@ function normalizePayload(payload: SaveUniversityConversionPayloadLike) {
     careerReflectionCounts: normalizeCareerReflectionCounts(
       payload.careerReflectionCounts
     ),
+    careerSelectionMode: isCareerSelectionMode(payload.careerSelectionMode)
+      ? payload.careerSelectionMode
+      : DEFAULT_CAREER_SELECTION_MODE,
+    careerTopReflectionCount:
+      typeof payload.careerTopReflectionCount === "string"
+        ? payload.careerTopReflectionCount
+        : DEFAULT_CAREER_TOP_REFLECTION_COUNT,
     careerAchievementScores: effectiveCareerAchievementScores,
+    careerAchievementScoreMode,
+    achievementRatioScoreRows: normalizedAchievementRatioScoreRows,
+    careerAchievementAutoGradeMode,
+    careerAchievementAutoGradeRatios,
 
     attendanceRows: payload.attendanceRows ?? [],
     formulaBody: payload.formulaBody ?? "",
+    scoreTableBinding: normalizeScoreTableBinding(payload.scoreTableBinding),
+    scoreTableRows: normalizeScoreTableRows(payload.scoreTableRows),
     applyCustomCommonFormula: payload.applyCustomCommonFormula ?? false,
     commonCustomFormulaBody: payload.commonCustomFormulaBody ?? "",
 
@@ -1560,6 +2138,8 @@ function normalizePayload(payload: SaveUniversityConversionPayloadLike) {
     applyUnitWeight: payload.switches?.applyUnitWeight ?? true,
     applyCommonWeight: payload.switches?.applyCommonWeight ?? false,
     applyConvertedScore: payload.switches?.applyConvertedScore ?? true,
+    includeCommonGeneralSubjects:
+      payload.switches?.includeCommonGeneralSubjects ?? true,
     includeCommonSubjects: payload.switches?.includeCommonSubjects ?? true,
     includeRegularElectiveSubjects,
     includeCareerSelectionSubjects:
@@ -1567,8 +2147,62 @@ function normalizePayload(payload: SaveUniversityConversionPayloadLike) {
     includeSpecializedSubjects:
       payload.switches?.includeSpecializedSubjects ?? true,
     includeAttendance: payload.switches?.includeAttendance ?? false,
+    careerMissingSubjectScoreAsZero:
+      payload.switches?.careerMissingSubjectScoreAsZero ?? false,
+    useGradeForCareerSubjectWithGradeInIntegrated:
+      payload.switches?.useGradeForCareerSubjectWithGradeInIntegrated ?? false,
   };
 }
+const UC_TRACE_CALC = process.env.NODE_ENV !== "production";
+
+function toCalcTraceNumber(value: number | null | undefined) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return value ?? null;
+  }
+
+  return Number(value.toFixed(6));
+}
+
+function summarizeCalcRowsForTrace(rows: TestScoreRow[], limit = 5) {
+  return rows.slice(0, limit).map((row) => ({
+    academicTerm: row.academicTerm,
+    subjectGroup: row.subjectGroup,
+    completionType: row.completionType,
+    subjectName: row.subjectName,
+    credits: row.credits,
+    achievement: row.achievement,
+    grade: row.grade,
+    rawScore: row.rawScore,
+  }));
+}
+
+function summarizeCandidateItemsForTrace(
+  items: Array<{ row: TestScoreRow; index: number }>,
+  limit = 5
+) {
+  return items.slice(0, limit).map(({ index, row }) => ({
+    index,
+    academicTerm: row.academicTerm,
+    subjectGroup: row.subjectGroup,
+    completionType: row.completionType,
+    subjectName: row.subjectName,
+    credits: row.credits,
+    achievement: row.achievement,
+    grade: row.grade,
+    rawScore: row.rawScore,
+  }));
+}
+
+function ucCalcTrace(label: string, payload?: unknown) {
+  if (!UC_TRACE_CALC) return;
+  const now = new Date().toISOString();
+  if (payload === undefined) {
+    console.log(`[UC_TRACE][${now}][CALC] ${label}`);
+    return;
+  }
+  console.log(`[UC_TRACE][${now}][CALC] ${label}`, payload);
+}
+
 export function calculateUniversityConversionSummaryFromTestSet({
   payload,
   scoreRows,
@@ -1594,16 +2228,40 @@ export function calculateUniversityConversionSummaryFromTestSet({
     );
 
   const testAttendance = toClientAttendance(attendance);
+  const careerAchievementOptions: CareerAchievementResolutionOptions = {
+    scoreMode: p.careerAchievementScoreMode,
+    autoGradeMode: p.careerAchievementAutoGradeMode,
+    ratioRows: p.achievementRatioScoreRows,
+    gradeScoreMap: p.gradeScoreMap,
+  };
 
   const commonTestRows = filledTestRows.filter(
     (row) =>
       !isCareerOrSpecializedRow(row) &&
       shouldIncludeCommonPoolRow(
         row,
+        p.includeCommonGeneralSubjects,
         p.includeCommonSubjects,
         p.includeRegularElectiveSubjects
       )
   );
+
+  ucCalcTrace("COMMON_POOL_DEBUG", {
+    subjectCalculationMode: p.subjectCalculationMode,
+    commonSelectionMode: p.commonSelectionMode,
+    socialScienceSelectionMode: p.socialScienceSelectionMode,
+    includeCommonGeneralSubjects: p.includeCommonGeneralSubjects,
+    includeCommonSubjects: p.includeCommonSubjects,
+    includeRegularElectiveSubjects: p.includeRegularElectiveSubjects,
+    commonSubjectSelections: p.commonSubjectSelections,
+    commonUseAllSubjects: p.commonUseAllSubjects,
+    commonReflectionCounts: p.commonReflectionCounts,
+    commonTopReflectionCount: p.commonTopReflectionCount ?? null,
+    commonMaxPerSubjectReflectionCount:
+      p.commonMaxPerSubjectReflectionCount ?? null,
+    commonPoolRowCount: commonTestRows.length,
+    commonPoolSample: summarizeCalcRowsForTrace(commonTestRows, 12),
+  });
 
   const careerTestRows = filledTestRows.filter(
     (row) =>
@@ -1615,8 +2273,56 @@ export function calculateUniversityConversionSummaryFromTestSet({
       )
   );
 
+  const effectiveCommonSelectionOptions = {
+    includeSecondForeignLanguageInEnglish: p.includeSecondForeignLanguageInEnglish,
+    includeKoreanHistoryInSocial: p.includeKoreanHistoryInSocial,
+    includeKoreanHistoryInSocialScience: p.includeKoreanHistoryInSocialScience,
+    socialScienceSelectionMode: p.socialScienceSelectionMode,
+  } as const;
+
+  const effectiveCommonSubjectSelections: CommonSubjectSelections = (() => {
+    const hasConfiguredSelections = commonSubjectKeys.some(
+      (subjectLabel) => p.commonSubjectSelections[subjectLabel] === true
+    );
+
+    if (hasConfiguredSelections) {
+      return p.commonSubjectSelections;
+    }
+
+    const fallback = createBooleanMap(commonSubjectKeys, false);
+
+    for (const subjectLabel of commonSubjectKeys) {
+      if (subjectLabel === "사회/과학") {
+        continue;
+      }
+
+      fallback[subjectLabel] = commonTestRows.some((row) =>
+        matchesCommonSubjectGroup(row, subjectLabel, effectiveCommonSelectionOptions)
+      );
+    }
+
+    if (
+      p.socialScienceSelectionMode === "best_group" &&
+      (fallback["사회"] || fallback["과학"])
+    ) {
+      fallback["사회/과학"] = true;
+      fallback["사회"] = false;
+      fallback["과학"] = false;
+    }
+
+    ucCalcTrace("COMMON_SELECTION_FALLBACK", {
+      applied: true,
+      availableGroups: Array.from(
+        new Set(commonTestRows.map((row) => normalizeSubjectGroupLabel(row.subjectGroup)).filter(Boolean))
+      ),
+      effectiveSelections: fallback,
+    });
+
+    return fallback;
+  })();
+
   const selectedCommonSubjectLabels: CommonSubjectKey[] = commonSubjectKeys.filter(
-    (subjectLabel) => p.commonSubjectSelections[subjectLabel] === true
+    (subjectLabel) => effectiveCommonSubjectSelections[subjectLabel] === true
   );
 
   const selectedCareerSubjectLabels: CareerSubjectKey[] = careerSubjectKeys.filter(
@@ -1637,14 +2343,25 @@ export function calculateUniversityConversionSummaryFromTestSet({
     }
 
     const isCountLimited = p.integratedSelectionMode === "count_limit";
-    const totalLimit = isCountLimited
+    const totalIsAllSubjects =
+      isCountLimited && isAllSubjectCountValue(p.integratedTotalReflectionCount);
+    const totalLimit = isCountLimited && !totalIsAllSubjects
       ? getReflectionCount(p.integratedTotalReflectionCount)
       : 0;
     const maxCareerLimit = isCountLimited
       ? getReflectionCount(p.integratedMaxCareerReflectionCount)
       : 0;
+    const maxPerSubjectLimit = isCountLimited
+      ? getReflectionCount(p.integratedMaxPerSubjectReflectionCount)
+      : 0;
+    const koreanEnglishMathLimit = isCountLimited
+      ? getReflectionCount(p.integratedKoreanEnglishMathReflectionCount)
+      : 0;
+    const koreanMathLimit = isCountLimited
+      ? getReflectionCount(p.integratedKoreanMathReflectionCount)
+      : 0;
 
-    if (isCountLimited && totalLimit <= 0) {
+    if (isCountLimited && !totalIsAllSubjects && totalLimit <= 0) {
       return {
         commonGrouped: emptyCommonGrouped,
         careerGrouped: emptyCareerGrouped,
@@ -1664,6 +2381,63 @@ export function calculateUniversityConversionSummaryFromTestSet({
             )
           ) {
             return null;
+          }
+
+          const shouldTreatCareerGradeAsCommon =
+            p.useGradeForCareerSubjectWithGradeInIntegrated &&
+            parseNumber(row.grade) != null;
+
+          if (shouldTreatCareerGradeAsCommon) {
+            const careerRowWithGradeAsCommon =
+              Object.assign({}, row, {
+                __integratedTreatCareerGradeAsCommon: true,
+              }) as TestScoreRow;
+
+            const useIntegratedBestGroupForCommon =
+              p.socialScienceSelectionMode === "best_group" &&
+              selectedCommonSubjectLabels.includes("사회/과학");
+
+            if (useIntegratedBestGroupForCommon) {
+              const bestGroupBucket = isSocialRow(row) ||
+                (p.includeKoreanHistoryInSocialWhenBestGroup &&
+                  isKoreanHistoryRow(row))
+                  ? "social"
+                  : isScienceRow(row)
+                  ? "science"
+                  : null;
+              if (bestGroupBucket) {
+                return {
+                  row: careerRowWithGradeAsCommon,
+                  kind: "common",
+                  commonSubject: "사회/과학",
+                  careerSubject: null,
+                  bestGroupBucket,
+                };
+              }
+            }
+
+            const assignedCommonSubject = getMatchedCommonSubjectLabelForSelection(
+              careerRowWithGradeAsCommon,
+              selectedCommonSubjectLabels,
+              {
+                includeSecondForeignLanguageInEnglish:
+                  p.includeSecondForeignLanguageInEnglish,
+                includeKoreanHistoryInSocial: p.includeKoreanHistoryInSocial,
+                includeKoreanHistoryInSocialScience:
+                  p.includeKoreanHistoryInSocialScience,
+                socialScienceSelectionMode: p.socialScienceSelectionMode,
+              }
+            );
+
+            if (assignedCommonSubject) {
+              return {
+                row: careerRowWithGradeAsCommon,
+                kind: "common",
+                commonSubject: assignedCommonSubject,
+                careerSubject: null,
+                bestGroupBucket: null,
+              };
+            }
           }
 
           const assignedCareerSubject = getMatchedCareerSubjectLabelForSelection(
@@ -1692,6 +2466,7 @@ export function calculateUniversityConversionSummaryFromTestSet({
         if (
           !shouldIncludeCommonPoolRow(
             row,
+            p.includeCommonGeneralSubjects,
             p.includeCommonSubjects,
             p.includeRegularElectiveSubjects
           )
@@ -1789,6 +2564,7 @@ export function calculateUniversityConversionSummaryFromTestSet({
         applyConvertedScore: p.applyConvertedScore,
         applyUnitWeight: p.applyUnitWeight,
         careerAchievementScores: p.careerAchievementScores,
+        careerAchievementOptions,
       });
 
       return sortedCandidates.filter((candidate) => {
@@ -1808,10 +2584,54 @@ export function calculateUniversityConversionSummaryFromTestSet({
     const careerGrouped = createRowMap(careerSubjectKeys);
     const selectedRows: TestScoreRow[] = [];
     const selectedCareerRows: TestScoreRow[] = [];
+    const selectedSubjectCounts = new Map<string, number>();
+    const selectedKoreanEnglishMathCount = { current: 0 };
+    const selectedKoreanMathCount = { current: 0 };
+
+    const canSelectCandidate = (candidate: IntegratedCandidate) => {
+      if (
+        koreanEnglishMathLimit > 0 &&
+        isKoreanEnglishMathSubjectLabel(candidate.commonSubject) &&
+        selectedKoreanEnglishMathCount.current >= koreanEnglishMathLimit
+      ) {
+        return false;
+      }
+
+      if (
+        koreanMathLimit > 0 &&
+        isKoreanMathSubjectLabel(candidate.commonSubject) &&
+        selectedKoreanMathCount.current >= koreanMathLimit
+      ) {
+        return false;
+      }
+
+      if (maxPerSubjectLimit <= 0) {
+        return true;
+      }
+
+      if (candidate.kind !== "common") {
+        return true;
+      }
+
+      const currentCount = selectedSubjectCounts.get(candidate.commonSubject) ?? 0;
+      return currentCount < maxPerSubjectLimit;
+    };
 
     const applyCandidate = (candidate: IntegratedCandidate) => {
       commonGrouped[candidate.commonSubject].push(candidate.row);
       selectedRows.push(candidate.row);
+      if (isKoreanEnglishMathSubjectLabel(candidate.commonSubject)) {
+        selectedKoreanEnglishMathCount.current += 1;
+      }
+      if (isKoreanMathSubjectLabel(candidate.commonSubject)) {
+        selectedKoreanMathCount.current += 1;
+      }
+      if (candidate.kind === "common") {
+        selectedSubjectCounts.set(
+          candidate.commonSubject,
+          (selectedSubjectCounts.get(candidate.commonSubject) ?? 0) + 1
+        );
+      }
 
       if (candidate.kind === "career" && candidate.careerSubject) {
         careerGrouped[candidate.careerSubject].push(candidate.row);
@@ -1832,11 +2652,45 @@ export function calculateUniversityConversionSummaryFromTestSet({
       };
     }
 
+    if (totalIsAllSubjects) {
+      let selectedCareerCount = 0;
+
+      for (const candidate of candidates) {
+        if (!canSelectCandidate(candidate)) {
+          continue;
+        }
+
+        if (candidate.kind === "career") {
+          if (maxCareerLimit > 0 && selectedCareerCount >= maxCareerLimit) {
+            continue;
+          }
+
+          applyCandidate(candidate);
+          selectedCareerCount += 1;
+          continue;
+        }
+
+        applyCandidate(candidate);
+      }
+
+      return {
+        commonGrouped,
+        careerGrouped,
+        selectedRows,
+        selectedCareerRows,
+      };
+    }
+
     if (maxCareerLimit <= 0) {
       for (const candidate of candidates) {
         if (selectedRows.length >= totalLimit) {
           break;
         }
+
+        if (!canSelectCandidate(candidate)) {
+          continue;
+        }
+
         applyCandidate(candidate);
       }
 
@@ -1853,6 +2707,10 @@ export function calculateUniversityConversionSummaryFromTestSet({
     for (const candidate of candidates) {
       if (selectedRows.length >= totalLimit) {
         break;
+      }
+
+      if (!canSelectCandidate(candidate)) {
+        continue;
       }
 
       if (candidate.kind === "career") {
@@ -1884,22 +2742,83 @@ export function calculateUniversityConversionSummaryFromTestSet({
     const grouped = createRowMap(commonSubjectKeys);
     const usedIndexes = new Set<number>();
 
+    const limitTopRowsBySubject = (source: Record<string, TestScoreRow[]>) => {
+      if (p.commonSelectionMode !== "top_n_across_selected_subjects") {
+        return source;
+      }
+
+      const topCount = getReflectionCount(p.commonTopReflectionCount);
+      const maxPerSubjectCount = getReflectionCount(
+        p.commonMaxPerSubjectReflectionCount
+      );
+
+      if (topCount <= 0) {
+        return createRowMap(commonSubjectKeys);
+      }
+
+      const limitedGrouped = createRowMap(commonSubjectKeys);
+      const subjectCounts = new Map<string, number>();
+      let selectedCount = 0;
+
+      const rankedCandidates = commonSubjectKeys
+        .flatMap((subjectLabel) =>
+          (source[subjectLabel] ?? []).map((row) => ({ subjectLabel, row }))
+        )
+        .sort((a, b) => compareRowsForSelection(a.row, b.row));
+
+      for (const candidate of rankedCandidates) {
+        if (selectedCount >= topCount) break;
+
+        const currentCount = subjectCounts.get(candidate.subjectLabel) ?? 0;
+        if (maxPerSubjectCount > 0 && currentCount >= maxPerSubjectCount) {
+          continue;
+        }
+
+        limitedGrouped[candidate.subjectLabel].push(candidate.row);
+        subjectCounts.set(candidate.subjectLabel, currentCount + 1);
+        selectedCount += 1;
+      }
+
+      return limitedGrouped;
+    };
+
     const pickRows = (
       candidates: Array<{ row: TestScoreRow; index: number }>,
       useAllSubjects: boolean,
       reflectionCount: number
     ) => {
+      if (p.commonSelectionMode === "top_n_across_selected_subjects") {
+        return candidates;
+      }
+
       return useAllSubjects ? candidates : candidates.slice(0, reflectionCount);
     };
 
     for (const subjectLabel of commonSubjectProcessingOrder) {
-      const isSelected = p.commonSubjectSelections[subjectLabel] === true;
-      if (!isSelected) continue;
+      const isSelected = effectiveCommonSubjectSelections[subjectLabel] === true;
+
+      if (!isSelected) {
+        ucCalcTrace("COMMON_SUBJECT_SKIPPED_DEBUG", {
+          subjectLabel,
+          reason: "not_selected",
+          effectiveSelection:
+            effectiveCommonSubjectSelections[subjectLabel] ?? null,
+        });
+        continue;
+      }
 
       const useAllSubjects = p.commonUseAllSubjects[subjectLabel] === true;
-      const reflectionCount = getReflectionCount(
-        p.commonReflectionCounts[subjectLabel]
-      );
+      const reflectionCountRaw = p.commonReflectionCounts[subjectLabel];
+      const reflectionCount = getReflectionCount(reflectionCountRaw);
+
+      ucCalcTrace("COMMON_SUBJECT_CONFIG_DEBUG", {
+        subjectLabel,
+        isSelected,
+        useAllSubjects,
+        reflectionCountRaw,
+        reflectionCount,
+        usedIndexesSizeBefore: usedIndexes.size,
+      });
 
       if (subjectLabel === "사회/과학") {
         if (p.socialScienceSelectionMode === "best_group") {
@@ -1936,6 +2855,25 @@ export function calculateUniversityConversionSummaryFromTestSet({
             reflectionCount
           );
 
+          ucCalcTrace("COMMON_SOCIAL_SCIENCE_BEST_GROUP_DEBUG", {
+            subjectLabel,
+            useAllSubjects,
+            reflectionCountRaw,
+            reflectionCount,
+            socialCandidateCount: socialCandidates.length,
+            scienceCandidateCount: scienceCandidates.length,
+            pickedSocialCount: pickedSocial.length,
+            pickedScienceCount: pickedScience.length,
+            socialCandidateSample: summarizeCandidateItemsForTrace(
+              socialCandidates
+            ),
+            scienceCandidateSample: summarizeCandidateItemsForTrace(
+              scienceCandidates
+            ),
+            pickedSocialSample: summarizeCandidateItemsForTrace(pickedSocial),
+            pickedScienceSample: summarizeCandidateItemsForTrace(pickedScience),
+          });
+
           for (const item of [...pickedSocial, ...pickedScience]) {
             usedIndexes.add(item.index);
             grouped[subjectLabel].push(item.row);
@@ -1966,6 +2904,17 @@ export function calculateUniversityConversionSummaryFromTestSet({
           reflectionCount
         );
 
+        ucCalcTrace("COMMON_SOCIAL_SCIENCE_COMBINED_DEBUG", {
+          subjectLabel,
+          useAllSubjects,
+          reflectionCountRaw,
+          reflectionCount,
+          candidateCount: combinedCandidates.length,
+          pickedCount: pickedCombined.length,
+          candidateSample: summarizeCandidateItemsForTrace(combinedCandidates),
+          pickedSample: summarizeCandidateItemsForTrace(pickedCombined),
+        });
+
         for (const item of pickedCombined) {
           usedIndexes.add(item.index);
           grouped[subjectLabel].push(item.row);
@@ -1992,13 +2941,24 @@ export function calculateUniversityConversionSummaryFromTestSet({
 
       const pickedItems = pickRows(candidates, useAllSubjects, reflectionCount);
 
+      ucCalcTrace("COMMON_SUBJECT_PICK_DEBUG", {
+        subjectLabel,
+        useAllSubjects,
+        reflectionCountRaw,
+        reflectionCount,
+        candidateCount: candidates.length,
+        pickedCount: pickedItems.length,
+        candidateSample: summarizeCandidateItemsForTrace(candidates),
+        pickedSample: summarizeCandidateItemsForTrace(pickedItems),
+      });
+
       for (const item of pickedItems) {
         usedIndexes.add(item.index);
         grouped[subjectLabel].push(item.row);
       }
     }
 
-    return grouped;
+    return limitTopRowsBySubject(grouped);
   })();
 
   const selectedCareerRowsBySubject = (() => {
@@ -2027,9 +2987,12 @@ export function calculateUniversityConversionSummaryFromTestSet({
         )
         .sort((a, b) => compareRowsForSelection(a.row, b.row));
 
-      const pickedItems = useAllSubjects
-        ? candidates
-        : candidates.slice(0, reflectionCount);
+      const pickedItems =
+        p.careerSelectionMode === "top_n_across_selected_subjects"
+          ? candidates
+          : useAllSubjects
+          ? candidates
+          : candidates.slice(0, reflectionCount);
 
       for (const item of pickedItems) {
         usedIndexes.add(item.index);
@@ -2074,6 +3037,7 @@ export function calculateUniversityConversionSummaryFromTestSet({
         applyConvertedScore: p.applyConvertedScore,
         applyUnitWeight: p.applyUnitWeight,
         careerAchievementScores: p.careerAchievementScores,
+        careerAchievementOptions,
       })
     : null;
 
@@ -2094,28 +3058,117 @@ export function calculateUniversityConversionSummaryFromTestSet({
         )
       : selectedCareerRowsBySubject;
 
-  const selectedCommonRows = commonSubjectKeys.flatMap(
-    (subjectLabel) => effectiveSelectedCommonRowsBySubject[subjectLabel] ?? []
-  );
+  const selectedCommonRows = (() => {
+    const allSelectedRows = commonSubjectKeys.flatMap(
+      (subjectLabel) => effectiveSelectedCommonRowsBySubject[subjectLabel] ?? []
+    );
 
-  const selectedCareerRows = careerSubjectKeys.flatMap(
-    (subjectLabel) => effectiveSelectedCareerRowsBySubject[subjectLabel] ?? []
-  );
+    if (
+      p.subjectCalculationMode !== "integrated" &&
+      p.commonSelectionMode === "top_n_across_selected_subjects"
+    ) {
+      const topCount = getReflectionCount(p.commonTopReflectionCount);
+
+      if (topCount <= 0) {
+        return [];
+      }
+
+      return [...allSelectedRows]
+        .sort((a, b) => compareRowsForSelection(a, b))
+        .slice(0, topCount);
+    }
+
+    return allSelectedRows;
+  })();
+
+  ucCalcTrace("COMMON_SELECTED_GROUPED_DEBUG", {
+    groupedCounts: Object.fromEntries(
+      commonSubjectKeys.map((subjectLabel) => [
+        subjectLabel,
+        effectiveSelectedCommonRowsBySubject[subjectLabel]?.length ?? 0,
+      ])
+    ),
+    groupedSample: Object.fromEntries(
+      commonSubjectKeys.map((subjectLabel) => [
+        subjectLabel,
+        (effectiveSelectedCommonRowsBySubject[subjectLabel] ?? [])
+          .slice(0, 5)
+          .map((row) => ({
+            subjectGroup: row.subjectGroup,
+            subjectName: row.subjectName,
+            credits: row.credits,
+            grade: row.grade,
+            achievement: row.achievement,
+          })),
+      ])
+    ),
+    finalSelectedCommonRowCount: selectedCommonRows.length,
+  });
+
+  const selectedCareerRows = (() => {
+    const allSelectedRows = careerSubjectKeys.flatMap(
+      (subjectLabel) => effectiveSelectedCareerRowsBySubject[subjectLabel] ?? []
+    );
+
+    if (
+      p.subjectCalculationMode !== "integrated" &&
+      p.careerSelectionMode === "top_n_across_selected_subjects"
+    ) {
+      const topCount = getReflectionCount(p.careerTopReflectionCount);
+
+      if (topCount <= 0) {
+        return [];
+      }
+
+      return [...allSelectedRows]
+        .sort((a, b) => compareRowsForSelection(a, b))
+        .slice(0, topCount);
+    }
+
+    return allSelectedRows;
+  })();
+
+  console.log("[UC_TRACE][COMMON_SELECTION_DEBUG]", {
+    subjectCalculationMode: p.subjectCalculationMode,
+    commonSubjectSelections: effectiveCommonSubjectSelections,
+    commonReflectionCounts: p.commonReflectionCounts,
+    commonUseAllSubjects: p.commonUseAllSubjects,
+    commonTopReflectionCount: p.commonTopReflectionCount ?? null,
+    commonSelectionMode: p.commonSelectionMode,
+    commonPoolRowCount: commonTestRows.length,
+    selectedCommonRowCount: selectedCommonRows.length,
+    commonPoolSubjectGroups: Array.from(
+      new Set(commonTestRows.map((row) => row.subjectGroup || "(empty)")),
+    ),
+    commonPoolSample: commonTestRows.slice(0, 10).map((row) => ({
+      subjectGroup: row.subjectGroup,
+      subjectName: row.subjectName,
+      credits: row.credits,
+      grade: row.grade,
+      achievement: row.achievement,
+    })),
+    selectedCommonSample: selectedCommonRows.slice(0, 10).map((row) => ({
+      subjectGroup: row.subjectGroup,
+      subjectName: row.subjectName,
+      credits: row.credits,
+      grade: row.grade,
+      achievement: row.achievement,
+    })),
+  });
 
   const commonScoreStats = (() => {
     let scoreSum = 0;
     let subjectCount = 0;
     let unitSum = 0;
     let scoreUnitSum = 0;
-    let weightedSubjectSum = 0;
-    let weightedUnitSubjectSum = 0;
 
     for (const row of selectedCommonRows) {
       const baseValue = getResolvedSubjectBaseValue(
         row,
         p.gradeScoreMap,
         p.applyConvertedScore,
-        p.careerAchievementScores
+        p.careerAchievementScores,
+        careerAchievementOptions
       );
 
       if (baseValue == null) continue;
@@ -2131,45 +3184,124 @@ export function calculateUniversityConversionSummaryFromTestSet({
       }
     }
 
-    for (const subjectLabel of commonSubjectKeys) {
-      const subjectRows =
-        effectiveSelectedCommonRowsBySubject[subjectLabel] ?? [];
-      if (subjectRows.length === 0) continue;
+    const subjectAverageEntries = commonSubjectKeys
+      .map((subjectLabel, index) => {
+        const subjectRows =
+          effectiveSelectedCommonRowsBySubject[subjectLabel] ?? [];
+        if (subjectRows.length === 0) return null;
 
-      const weightFactor = getPercentWeight(p.commonWeights[subjectLabel]);
+        const simpleAverage = calculateSubjectAverageForRows(
+          subjectRows,
+          p.gradeScoreMap,
+          p.applyConvertedScore,
+          false,
+          p.careerAchievementScores,
+          careerAchievementOptions
+        );
 
-      const simpleAverage = calculateSubjectAverageForRows(
-        subjectRows,
-        p.gradeScoreMap,
-        p.applyConvertedScore,
-        false,
-        p.careerAchievementScores
+        const creditAverage = calculateSubjectAverageForRows(
+          subjectRows,
+          p.gradeScoreMap,
+          p.applyConvertedScore,
+          true,
+          p.careerAchievementScores,
+          careerAchievementOptions
+        );
+
+        if (simpleAverage == null && creditAverage == null) {
+          return null;
+        }
+
+        return {
+          subjectLabel,
+          order: index,
+          simpleAverage,
+          creditAverage,
+        };
+      })
+      .filter(
+        (
+          entry
+        ): entry is {
+          subjectLabel: CommonSubjectKey;
+          order: number;
+          simpleAverage: number | null;
+          creditAverage: number | null;
+        } => entry != null
       );
 
-      if (simpleAverage != null) {
-        weightedSubjectSum += simpleAverage * weightFactor;
+    let weightedSubjectSumBySubject = 0;
+    let weightedUnitSubjectSumBySubject = 0;
+
+    for (const entry of subjectAverageEntries) {
+      const weightFactor = getPercentWeight(p.commonWeights[entry.subjectLabel]);
+
+      if (entry.simpleAverage != null) {
+        weightedSubjectSumBySubject += entry.simpleAverage * weightFactor;
       }
 
-      const creditAverage = calculateSubjectAverageForRows(
-        subjectRows,
-        p.gradeScoreMap,
-        p.applyConvertedScore,
-        true,
-        p.careerAchievementScores
-      );
-
-      if (creditAverage != null) {
-        weightedUnitSubjectSum += creditAverage * weightFactor;
+      if (entry.creditAverage != null) {
+        weightedUnitSubjectSumBySubject += entry.creditAverage * weightFactor;
       }
     }
+
+    const rankWeightedSubjectSum = [...subjectAverageEntries]
+      .filter(
+        (
+          entry
+        ): entry is {
+          subjectLabel: CommonSubjectKey;
+          order: number;
+          simpleAverage: number;
+          creditAverage: number | null;
+        } => entry.simpleAverage != null
+      )
+      .sort(
+        (left, right) =>
+          right.simpleAverage - left.simpleAverage || left.order - right.order
+      )
+      .reduce((sum, entry, index) => {
+        const weightFactor = getPercentWeight(
+          p.commonRankWeights[String(index + 1)]
+        );
+        return sum + entry.simpleAverage * weightFactor;
+      }, 0);
+
+    const rankWeightedUnitSubjectSum = [...subjectAverageEntries]
+      .filter(
+        (
+          entry
+        ): entry is {
+          subjectLabel: CommonSubjectKey;
+          order: number;
+          simpleAverage: number | null;
+          creditAverage: number;
+        } => entry.creditAverage != null
+      )
+      .sort(
+        (left, right) =>
+          right.creditAverage - left.creditAverage || left.order - right.order
+      )
+      .reduce((sum, entry, index) => {
+        const weightFactor = getPercentWeight(
+          p.commonRankWeights[String(index + 1)]
+        );
+        return sum + entry.creditAverage * weightFactor;
+      }, 0);
 
     return {
       scoreSum,
       subjectCount,
       unitSum,
       scoreUnitSum,
-      weightedSubjectSum,
-      weightedUnitSubjectSum,
+      weightedSubjectSum:
+        p.commonWeightMode === "by_rank"
+          ? rankWeightedSubjectSum
+          : weightedSubjectSumBySubject,
+      weightedUnitSubjectSum:
+        p.commonWeightMode === "by_rank"
+          ? rankWeightedUnitSubjectSum
+          : weightedUnitSubjectSumBySubject,
       simpleAverage: subjectCount > 0 ? scoreSum / subjectCount : 0,
       unitAverage: unitSum > 0 ? scoreUnitSum / unitSum : 0,
     };
@@ -2208,6 +3340,10 @@ export function calculateUniversityConversionSummaryFromTestSet({
   })();
 
   const commonScore = (() => {
+    if (!p.includeCommonGeneralSubjects) {
+      return 0;
+    }
+
     if (!p.applyCustomCommonFormula) {
       return defaultCommonScore;
     }
@@ -2227,6 +3363,89 @@ export function calculateUniversityConversionSummaryFromTestSet({
       return 0;
     }
 
+    if (
+      p.careerMissingSubjectScoreAsZero &&
+      p.subjectCalculationMode !== "integrated"
+    ) {
+      if (p.careerSelectionMode === "top_n_across_selected_subjects") {
+        const requiredCount = getReflectionCount(p.careerTopReflectionCount);
+
+        if (requiredCount <= 0) {
+          return 0;
+        }
+
+        const totalScoreSum = selectedCareerRows.reduce((sum, row) => {
+          const achievementScore = getCareerAchievementScore(
+            row,
+            p.careerAchievementScores,
+            careerAchievementOptions
+          );
+
+          if (
+            achievementScore == null ||
+            !Number.isFinite(achievementScore) ||
+            achievementScore <= 0
+          ) {
+            return sum;
+          }
+
+          return sum + achievementScore;
+        }, 0);
+
+        return totalScoreSum / requiredCount;
+      }
+
+      let totalScoreSum = 0;
+      let totalDenominator = 0;
+
+      for (const subjectLabel of careerSubjectKeys) {
+        if (p.careerSubjectSelections[subjectLabel] !== true) {
+          continue;
+        }
+
+        const subjectRows =
+          effectiveSelectedCareerRowsBySubject[subjectLabel] ?? [];
+        const useAllSubjects = p.careerUseAllSubjects[subjectLabel] === true;
+        const reflectionCount = getReflectionCount(
+          p.careerReflectionCounts[subjectLabel]
+        );
+        const denominator = useAllSubjects
+          ? subjectRows.length
+          : Math.max(reflectionCount, subjectRows.length);
+
+        if (denominator <= 0) {
+          continue;
+        }
+
+        const subjectScoreSum = subjectRows.reduce((sum, row) => {
+          const achievementScore = getCareerAchievementScore(
+            row,
+            p.careerAchievementScores,
+            careerAchievementOptions
+          );
+
+          if (
+            achievementScore == null ||
+            !Number.isFinite(achievementScore) ||
+            achievementScore <= 0
+          ) {
+            return sum;
+          }
+
+          return sum + achievementScore;
+        }, 0);
+
+        totalScoreSum += subjectScoreSum;
+        totalDenominator += denominator;
+      }
+
+      if (totalDenominator <= 0) {
+        return 0;
+      }
+
+      return totalScoreSum / totalDenominator;
+    }
+
     const sourceRows = selectedCareerRows;
 
     if (!sourceRows.length) {
@@ -2236,8 +3455,9 @@ export function calculateUniversityConversionSummaryFromTestSet({
     const resolvedRows = sourceRows
       .map((row) => {
         const achievementScore = getCareerAchievementScore(
-          row.achievement,
-          p.careerAchievementScores
+          row,
+          p.careerAchievementScores,
+          careerAchievementOptions
         );
 
         const rawCredit = getCreditWeight(row);
@@ -2291,6 +3511,10 @@ export function calculateUniversityConversionSummaryFromTestSet({
 
 const attendanceScore = (() => {
   if (!p.includeAttendance) {
+    ucCalcTrace("ATTENDANCE_DEBUG", {
+      includeAttendance: p.includeAttendance,
+      reason: "includeAttendance_false",
+    });
     return 0;
   }
 
@@ -2302,26 +3526,150 @@ const attendanceScore = (() => {
     p.attendanceRows
   );
 
+  ucCalcTrace("ATTENDANCE_DEBUG", {
+    includeAttendance: p.includeAttendance,
+    testAttendance,
+    calculatedAbsenceDays: toCalcTraceNumber(calculatedAbsenceDays),
+    attendanceRowCount: p.attendanceRows.length,
+    attendanceRowsSample: p.attendanceRows.slice(0, 5),
+    baseScore: toCalcTraceNumber(baseScore),
+  });
+
   if (baseScore == null) {
     return 0;
   }
 
-  return clamp((baseScore / 100) * 4.1, 0, 4.1);
+  return baseScore;
 })();
 
-  const customFormulaScore = evaluateFinalFormula(p.formulaBody, {
+  const reflectedCreditSum = [...selectedCommonRows, ...selectedCareerRows].reduce(
+    (sum, row) => {
+      const baseValue = getResolvedSubjectBaseValue(
+        row,
+        p.gradeScoreMap,
+        p.applyConvertedScore,
+        p.careerAchievementScores,
+        careerAchievementOptions
+      );
+
+      if (baseValue == null) {
+        return sum;
+      }
+
+      const credit = getCreditWeight(row);
+      if (credit == null) {
+        return sum;
+      }
+
+      return sum + credit;
+    },
+    0
+  );
+
+  const integratedAverageScore = calculateSubjectAverageForRows(
+    [...selectedCommonRows, ...selectedCareerRows],
+    p.gradeScoreMap,
+    p.applyConvertedScore,
+    p.applyUnitWeight,
+    p.careerAchievementScores,
+    careerAchievementOptions
+  );
+
+  const effectiveScoreTableBinding: NormalizedScoreTableBinding = {
+    ...p.scoreTableBinding,
+    sourceMetric:
+      p.subjectCalculationMode === "integrated"
+        ? "INTEGRATED_AVERAGE_SCORE"
+        : "COMMON_SCORE",
+  };
+
+  const mappedScoreTableResult = resolveScoreTableMappedResult({
+    subjectCalculationMode: p.subjectCalculationMode,
+    integratedAverageScore,
     commonScore,
+    scoreTableBinding: effectiveScoreTableBinding,
+    scoreTableRows: p.scoreTableRows,
+  });
+
+  const scoreTableAdjustedCommonScore =
+    mappedScoreTableResult ? mappedScoreTableResult.finalScore : commonScore;
+
+  const customFormulaScore = evaluateFinalFormula(p.formulaBody, {
+    commonScore: scoreTableAdjustedCommonScore,
     careerScore,
     attendanceScore,
+    creditSum: reflectedCreditSum,
   });
 
   const finalScore =
-    customFormulaScore == null
-      ? commonScore + careerScore + attendanceScore
-      : customFormulaScore;
+    customFormulaScore != null
+      ? customFormulaScore
+      : p.subjectCalculationMode === "integrated" && mappedScoreTableResult
+      ? mappedScoreTableResult.finalScore
+      : scoreTableAdjustedCommonScore + careerScore + attendanceScore;
+
+  ucCalcTrace("STEP5 server calculation breakdown", {
+    subjectCalculationMode: p.subjectCalculationMode,
+    integratedSelectionMode: p.integratedSelectionMode,
+    commonWeightMode: p.commonWeightMode,
+    switches: {
+      applyUnitWeight: p.applyUnitWeight,
+      applyCommonWeight: p.applyCommonWeight,
+      applyConvertedScore: p.applyConvertedScore,
+      includeCommonGeneralSubjects: p.includeCommonGeneralSubjects,
+      includeCommonSubjects: p.includeCommonSubjects,
+      includeRegularElectiveSubjects: p.includeRegularElectiveSubjects,
+      includeCareerSelectionSubjects: p.includeCareerSelectionSubjects,
+      includeSpecializedSubjects: p.includeSpecializedSubjects,
+      includeAttendance: p.includeAttendance,
+      careerMissingSubjectScoreAsZero: p.careerMissingSubjectScoreAsZero,
+      applyCustomCommonFormula: p.applyCustomCommonFormula,
+    },
+    counts: {
+      filledTestRows: filledTestRows.length,
+      commonPoolRows: commonTestRows.length,
+      careerPoolRows: careerTestRows.length,
+      selectedCommonRows: selectedCommonRows.length,
+      selectedCareerRows: selectedCareerRows.length,
+    },
+    commonScoreStats: {
+      scoreSum: toCalcTraceNumber(commonScoreStats.scoreSum),
+      subjectCount: commonScoreStats.subjectCount,
+      unitSum: toCalcTraceNumber(commonScoreStats.unitSum),
+      scoreUnitSum: toCalcTraceNumber(commonScoreStats.scoreUnitSum),
+      weightedSubjectSum: toCalcTraceNumber(commonScoreStats.weightedSubjectSum),
+      weightedUnitSubjectSum: toCalcTraceNumber(
+        commonScoreStats.weightedUnitSubjectSum
+      ),
+      simpleAverage: toCalcTraceNumber(commonScoreStats.simpleAverage),
+      unitAverage: toCalcTraceNumber(commonScoreStats.unitAverage),
+    },
+    resolvedScores: {
+      defaultCommonScore: toCalcTraceNumber(defaultCommonScore),
+      customCommonFormulaScore: toCalcTraceNumber(customCommonFormulaScore),
+      commonScore: toCalcTraceNumber(commonScore),
+      scoreTableAdjustedCommonScore: toCalcTraceNumber(scoreTableAdjustedCommonScore),
+      careerScore: toCalcTraceNumber(careerScore),
+      attendanceScore: toCalcTraceNumber(attendanceScore),
+      reflectedCreditSum: toCalcTraceNumber(reflectedCreditSum),
+      integratedAverageScore: toCalcTraceNumber(integratedAverageScore),
+      mappedScoreTableFinal: toCalcTraceNumber(
+        mappedScoreTableResult?.finalScore ?? null
+      ),
+      customFormulaScore: toCalcTraceNumber(customFormulaScore),
+      finalScore: toCalcTraceNumber(finalScore),
+    },
+    scoreTable: {
+      binding: effectiveScoreTableBinding,
+      rowCount: p.scoreTableRows.length,
+      matchedFinalGrade: mappedScoreTableResult?.finalGrade ?? null,
+    },
+    selectedCommonSample: summarizeCalcRowsForTrace(selectedCommonRows),
+    selectedCareerSample: summarizeCalcRowsForTrace(selectedCareerRows),
+  });
 
   return {
-    commonScore,
+    commonScore: scoreTableAdjustedCommonScore,
     careerContributionScore: careerScore,
     attendanceScore,
     finalScore,

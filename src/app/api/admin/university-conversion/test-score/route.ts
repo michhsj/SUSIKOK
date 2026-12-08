@@ -1,12 +1,13 @@
-//src\app\api\admin\university-conversion\test-score\route.ts
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
 import { db } from "@/lib/db";
 import {
-  SESSION_COOKIE_NAME,
-  verifySessionToken,
-} from "@/lib/auth/session";
+  ADMIN_SESSION_COOKIE,
+  verifyAdminSessionToken,
+} from "@/lib/auth/admin-session";
+
+const TEST_SCORE_OWNER_USER_ID = "cmslyv34500003cet73q3xojl";
 
 type TestScoreRowInput = {
   academicTerm?: unknown;
@@ -23,6 +24,8 @@ type TestScoreRowInput = {
   achievementARatio?: unknown;
   achievementBRatio?: unknown;
   achievementCRatio?: unknown;
+  achievementDRatio?: unknown;
+  achievementERatio?: unknown;
 };
 
 type AttendanceInput = {
@@ -37,6 +40,7 @@ type PostBody = {
   testSetName?: unknown;
   rows?: unknown;
   attendance?: unknown;
+  unlock?: unknown;
 };
 
 type NormalizedTestScoreRow = {
@@ -54,6 +58,8 @@ type NormalizedTestScoreRow = {
   achievementARatio: string;
   achievementBRatio: string;
   achievementCRatio: string;
+  achievementDRatio: string;
+  achievementERatio: string;
 };
 
 type ParsedTestScoreRow = {
@@ -74,6 +80,8 @@ type ParsedTestScoreRow = {
   achievementARatio: number | null;
   achievementBRatio: number | null;
   achievementCRatio: number | null;
+  achievementDRatio: number | null;
+  achievementERatio: number | null;
 };
 
 type ParsedAttendance = {
@@ -83,12 +91,30 @@ type ParsedAttendance = {
   outing: number | null;
 } | null;
 
+type ApiErrorCode =
+  | "AUTH_MISSING"
+  | "AUTH_INVALID"
+  | "AUTH_USER_NOT_FOUND"
+  | "AUTH_USER_INACTIVE"
+  | "INVALID_REQUEST"
+  | "NOT_FOUND"
+  | "DUPLICATE_NAME"
+  | "CATALOG_NOT_READY"
+  | "UNKNOWN_ERROR"
+  | "INTERNAL_ERROR";
+
 class ApiError extends Error {
   status: number;
+  code: ApiErrorCode;
 
-  constructor(status: number, message: string) {
+  constructor(
+    status: number,
+    message: string,
+    code: ApiErrorCode = "UNKNOWN_ERROR"
+  ) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -111,7 +137,8 @@ function parseAcademicTermLabel(label: string): {
   if (!match) {
     throw new ApiError(
       400,
-      `학년학기 형식이 올바르지 않습니다: "${label}"`
+      `학년학기 형식이 올바르지 않습니다: "${label}"`,
+      "INVALID_REQUEST"
     );
   }
 
@@ -132,16 +159,11 @@ function parseNumberValue(
     integer?: boolean;
   }
 ): number | null {
-  const {
-    required = false,
-    min,
-    max,
-    integer = false,
-  } = options ?? {};
+  const { required = false, min, max, integer = false } = options ?? {};
 
   if (!value) {
     if (required) {
-      throw new ApiError(400, `${label}을(를) 입력해주세요.`);
+      throw new ApiError(400, `${label}을(를) 입력해주세요.`, "INVALID_REQUEST");
     }
     return null;
   }
@@ -150,19 +172,35 @@ function parseNumberValue(
   const parsed = Number(normalized);
 
   if (!Number.isFinite(parsed)) {
-    throw new ApiError(400, `${label}은(는) 숫자만 입력할 수 있습니다.`);
+    throw new ApiError(
+      400,
+      `${label}은(는) 숫자만 입력할 수 있습니다.`,
+      "INVALID_REQUEST"
+    );
   }
 
   if (integer && !Number.isInteger(parsed)) {
-    throw new ApiError(400, `${label}은(는) 정수만 입력할 수 있습니다.`);
+    throw new ApiError(
+      400,
+      `${label}은(는) 정수만 입력할 수 있습니다.`,
+      "INVALID_REQUEST"
+    );
   }
 
   if (typeof min === "number" && parsed < min) {
-    throw new ApiError(400, `${label}은(는) ${min} 이상이어야 합니다.`);
+    throw new ApiError(
+      400,
+      `${label}은(는) ${min} 이상이어야 합니다.`,
+      "INVALID_REQUEST"
+    );
   }
 
   if (typeof max === "number" && parsed > max) {
-    throw new ApiError(400, `${label}은(는) ${max} 이하여야 합니다.`);
+    throw new ApiError(
+      400,
+      `${label}은(는) ${max} 이하여야 합니다.`,
+      "INVALID_REQUEST"
+    );
   }
 
   return parsed;
@@ -174,6 +212,7 @@ function toErrorResponse(error: unknown) {
       {
         success: false,
         message: error.message,
+        errorCode: error.code,
       },
       { status: error.status }
     );
@@ -185,42 +224,73 @@ function toErrorResponse(error: unknown) {
     {
       success: false,
       message: "테스트 성적 처리 중 오류가 발생했습니다.",
+      errorCode: "INTERNAL_ERROR",
     },
     { status: 500 }
   );
 }
 
-async function getCurrentUser() {
+async function getCurrentAdminLinkedUser() {
   const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  const token = cookieStore.get(ADMIN_SESSION_COOKIE)?.value;
 
   if (!token) {
-    throw new ApiError(401, "로그인이 필요합니다.");
+    throw new ApiError(
+      401,
+      "관리자 로그인 세션이 없습니다.",
+      "AUTH_MISSING"
+    );
   }
 
-  const session = await verifySessionToken(token);
+  const session = verifyAdminSessionToken(token);
+  const adminSubject = session?.sub?.trim();
 
-  if (!session?.userId) {
-    throw new ApiError(401, "유효하지 않은 세션입니다.");
+  if (!adminSubject) {
+    throw new ApiError(
+      401,
+      "관리자 로그인 세션이 만료되었거나 유효하지 않습니다.",
+      "AUTH_INVALID"
+    );
   }
 
-  const user = await db.user.findUnique({
-    where: { id: session.userId },
+  const ownerUserId = TEST_SCORE_OWNER_USER_ID.trim();
+
+  if (!ownerUserId || ownerUserId === "여기에_실제_user.id") {
+    throw new ApiError(
+      500,
+      "TEST_SCORE_OWNER_USER_ID 상수가 설정되지 않았습니다.",
+      "AUTH_USER_NOT_FOUND"
+    );
+  }
+
+  const linkedUser = await db.user.findUnique({
+    where: {
+      id: ownerUserId,
+    },
     select: {
       id: true,
+      email: true,
       isActive: true,
     },
   });
 
-  if (!user) {
-    throw new ApiError(401, "사용자 정보를 찾을 수 없습니다.");
+  if (!linkedUser) {
+    throw new ApiError(
+      500,
+      "테스트 성적 저장용 고정 사용자 계정을 찾을 수 없습니다. TEST_SCORE_OWNER_USER_ID 값을 확인해주세요.",
+      "AUTH_USER_NOT_FOUND"
+    );
   }
 
-  if (!user.isActive) {
-    throw new ApiError(403, "비활성화된 계정입니다.");
+  if (!linkedUser.isActive) {
+    throw new ApiError(
+      403,
+      "테스트 성적 저장용 사용자 계정이 비활성화되어 있습니다.",
+      "AUTH_USER_INACTIVE"
+    );
   }
 
-  return user;
+  return linkedUser;
 }
 
 function isCompletelyEmptyRow(row: TestScoreRowInput): boolean {
@@ -239,6 +309,8 @@ function isCompletelyEmptyRow(row: TestScoreRowInput): boolean {
     row.achievementARatio,
     row.achievementBRatio,
     row.achievementCRatio,
+    row.achievementDRatio,
+    row.achievementERatio,
   ].every((value) => toTrimmedString(value) === "");
 }
 
@@ -260,39 +332,65 @@ function normalizeRows(rawRows: TestScoreRowInput[]): NormalizedTestScoreRow[] {
       achievementARatio: toTrimmedString(row.achievementARatio),
       achievementBRatio: toTrimmedString(row.achievementBRatio),
       achievementCRatio: toTrimmedString(row.achievementCRatio),
+      achievementDRatio: toTrimmedString(row.achievementDRatio),
+      achievementERatio: toTrimmedString(row.achievementERatio),
     }));
 }
 
 function validateNormalizedRows(rows: NormalizedTestScoreRow[]) {
   if (rows.length === 0) {
-    throw new ApiError(400, "저장할 테스트 성적이 없습니다.");
+    throw new ApiError(400, "저장할 테스트 성적이 없습니다.", "INVALID_REQUEST");
   }
 
   rows.forEach((row, index) => {
     const rowNumber = index + 1;
 
     if (!row.academicTerm) {
-      throw new ApiError(400, `${rowNumber}행: 학년학기를 선택해주세요.`);
+      throw new ApiError(
+        400,
+        `${rowNumber}행: 학년학기를 선택해주세요.`,
+        "INVALID_REQUEST"
+      );
     }
 
     if (!row.subjectGroup) {
-      throw new ApiError(400, `${rowNumber}행: 교과를 선택해주세요.`);
+      throw new ApiError(
+        400,
+        `${rowNumber}행: 교과를 선택해주세요.`,
+        "INVALID_REQUEST"
+      );
     }
 
     if (!row.completionType) {
-      throw new ApiError(400, `${rowNumber}행: 이수구분을 선택해주세요.`);
+      throw new ApiError(
+        400,
+        `${rowNumber}행: 이수구분을 선택해주세요.`,
+        "INVALID_REQUEST"
+      );
     }
 
     if (!row.subjectName) {
-      throw new ApiError(400, `${rowNumber}행: 과목명을 선택해주세요.`);
+      throw new ApiError(
+        400,
+        `${rowNumber}행: 과목명을 선택해주세요.`,
+        "INVALID_REQUEST"
+      );
     }
 
     if (!row.credits) {
-      throw new ApiError(400, `${rowNumber}행: 학점을 입력해주세요.`);
+      throw new ApiError(
+        400,
+        `${rowNumber}행: 학점을 입력해주세요.`,
+        "INVALID_REQUEST"
+      );
     }
 
     if (!row.achievement) {
-      throw new ApiError(400, `${rowNumber}행: 성취도를 선택해주세요.`);
+      throw new ApiError(
+        400,
+        `${rowNumber}행: 성취도를 선택해주세요.`,
+        "INVALID_REQUEST"
+      );
     }
   });
 }
@@ -302,8 +400,9 @@ function parseRows(rows: NormalizedTestScoreRow[]): ParsedTestScoreRow[] {
 
   return rows.map((row, index) => {
     const rowNumber = index + 1;
-    const { academicTermLabel, schoolYear, semester } =
-      parseAcademicTermLabel(row.academicTerm);
+    const { academicTermLabel, schoolYear, semester } = parseAcademicTermLabel(
+      row.academicTerm
+    );
 
     const credits = parseNumberValue(row.credits, `${rowNumber}행 학점`, {
       required: true,
@@ -315,14 +414,10 @@ function parseRows(rows: NormalizedTestScoreRow[]): ParsedTestScoreRow[] {
       max: 100,
     });
 
-    const averageScore = parseNumberValue(
-      row.averageScore,
-      `${rowNumber}행 평균`,
-      {
-        min: 0,
-        max: 100,
-      }
-    );
+    const averageScore = parseNumberValue(row.averageScore, `${rowNumber}행 평균`, {
+      min: 0,
+      max: 100,
+    });
 
     const standardDeviation = parseNumberValue(
       row.standardDeviation,
@@ -335,20 +430,30 @@ function parseRows(rows: NormalizedTestScoreRow[]): ParsedTestScoreRow[] {
     const grade = parseNumberValue(row.grade, `${rowNumber}행 등급`, {
       min: 1,
       max: 9,
+      integer: true,
     });
 
     const enrolledStudentCount = parseNumberValue(
       row.enrolledStudentCount,
-      `${rowNumber}행 재적수`,
+      `${rowNumber}행 수강자수`,
       {
-        min: 0,
+        min: 1,
         integer: true,
       }
     );
 
+    const achievement = row.achievement.toUpperCase();
+    if (!allowedAchievements.has(achievement)) {
+      throw new ApiError(
+        400,
+        `${rowNumber}행: 성취도는 A, B, C, D, E, F, P 중 하나여야 합니다.`,
+        "INVALID_REQUEST"
+      );
+    }
+
     const achievementARatio = parseNumberValue(
       row.achievementARatio,
-      `${rowNumber}행 A비율`,
+      `${rowNumber}행 A 비율`,
       {
         min: 0,
         max: 100,
@@ -357,7 +462,7 @@ function parseRows(rows: NormalizedTestScoreRow[]): ParsedTestScoreRow[] {
 
     const achievementBRatio = parseNumberValue(
       row.achievementBRatio,
-      `${rowNumber}행 B비율`,
+      `${rowNumber}행 B 비율`,
       {
         min: 0,
         max: 100,
@@ -366,75 +471,111 @@ function parseRows(rows: NormalizedTestScoreRow[]): ParsedTestScoreRow[] {
 
     const achievementCRatio = parseNumberValue(
       row.achievementCRatio,
-      `${rowNumber}행 C비율`,
+      `${rowNumber}행 C 비율`,
       {
         min: 0,
         max: 100,
       }
     );
 
-    if (!allowedAchievements.has(row.achievement)) {
-      throw new ApiError(
-        400,
-        `${rowNumber}행: 성취도는 A, B, C, D, E, F, P 중 하나여야 합니다.`
-      );
-    }
+    const achievementDRatio = parseNumberValue(
+      row.achievementDRatio,
+      `${rowNumber}행 D 비율`,
+      {
+        min: 0,
+        max: 100,
+      }
+    );
+
+    const achievementERatio = parseNumberValue(
+      row.achievementERatio,
+      `${rowNumber}행 E 비율`,
+      {
+        min: 0,
+        max: 100,
+      }
+    );
 
     return {
-      sortOrder: rowNumber,
+      sortOrder: index,
       academicTermLabel,
       schoolYear,
       semester,
       subjectGroupSnapshot: row.subjectGroup,
       completionTypeSnapshot: row.completionType,
       subjectName: row.subjectName,
-      credits: credits as number,
+      credits: credits ?? 0,
       rawScore,
       averageScore,
       standardDeviation,
-      achievement: row.achievement,
+      achievement,
       grade,
       enrolledStudentCount,
       achievementARatio,
       achievementBRatio,
       achievementCRatio,
+      achievementDRatio,
+      achievementERatio,
     };
   });
 }
 
-function parseAttendance(
-  input: AttendanceInput | null | undefined
-): ParsedAttendance {
+function parseAttendance(input: AttendanceInput | null): ParsedAttendance {
   if (!input || !isObject(input)) {
     return null;
   }
 
-  const parsed = {
-    absenceDays: parseNumberValue(
-      toTrimmedString(input.absenceDays),
-      "결석일수",
-      { min: 0 }
-    ),
-    lateness: parseNumberValue(
-      toTrimmedString(input.lateness),
-      "지각",
-      { min: 0 }
-    ),
-    earlyLeave: parseNumberValue(
-      toTrimmedString(input.earlyLeave),
-      "조퇴",
-      { min: 0 }
-    ),
-    outing: parseNumberValue(
-      toTrimmedString(input.outing),
-      "결과",
-      { min: 0 }
-    ),
+  const absenceDays = parseNumberValue(
+    toTrimmedString(input.absenceDays),
+    "미인정 결석 일수",
+    {
+      min: 0,
+      integer: true,
+    }
+  );
+
+  const lateness = parseNumberValue(
+    toTrimmedString(input.lateness),
+    "지각 횟수",
+    {
+      min: 0,
+      integer: true,
+    }
+  );
+
+  const earlyLeave = parseNumberValue(
+    toTrimmedString(input.earlyLeave),
+    "조퇴 횟수",
+    {
+      min: 0,
+      integer: true,
+    }
+  );
+
+  const outing = parseNumberValue(
+    toTrimmedString(input.outing),
+    "결과 횟수",
+    {
+      min: 0,
+      integer: true,
+    }
+  );
+
+  if (
+    absenceDays == null &&
+    lateness == null &&
+    earlyLeave == null &&
+    outing == null
+  ) {
+    return null;
+  }
+
+  return {
+    absenceDays,
+    lateness,
+    earlyLeave,
+    outing,
   };
-
-  const hasAnyValue = Object.values(parsed).some((value) => value !== null);
-
-  return hasAnyValue ? parsed : null;
 }
 
 async function validateCatalogRelations(rows: ParsedTestScoreRow[]) {
@@ -452,7 +593,8 @@ async function validateCatalogRelations(rows: ParsedTestScoreRow[]) {
   if (catalog.length === 0) {
     throw new ApiError(
       503,
-      "과목 기준 데이터가 없습니다. subject catalog를 먼저 적재해주세요."
+      "과목 기준 데이터가 없습니다. subject catalog를 먼저 적재해주세요.",
+      "CATALOG_NOT_READY"
     );
   }
 
@@ -484,14 +626,16 @@ async function validateCatalogRelations(rows: ParsedTestScoreRow[]) {
     if (!subjectNames) {
       throw new ApiError(
         400,
-        `${rowNumber}행: "${row.subjectGroupSnapshot} > ${row.completionTypeSnapshot}" 조합은 존재하지 않습니다.`
+        `${rowNumber}행: "${row.subjectGroupSnapshot} > ${row.completionTypeSnapshot}" 조합은 존재하지 않습니다.`,
+        "INVALID_REQUEST"
       );
     }
 
     if (!subjectNames.has(row.subjectName)) {
       throw new ApiError(
         400,
-        `${rowNumber}행: "${row.subjectGroupSnapshot} > ${row.completionTypeSnapshot}"에 "${row.subjectName}" 과목이 존재하지 않습니다.`
+        `${rowNumber}행: "${row.subjectGroupSnapshot} > ${row.completionTypeSnapshot}"에 "${row.subjectName}" 과목이 존재하지 않습니다.`,
+        "INVALID_REQUEST"
       );
     }
   });
@@ -499,11 +643,11 @@ async function validateCatalogRelations(rows: ParsedTestScoreRow[]) {
 
 export async function GET() {
   try {
-    const user = await getCurrentUser();
+    const linkedUser = await getCurrentAdminLinkedUser();
 
     const latestTestSet = await db.conversionRuleTestSet.findFirst({
       where: {
-        userId: user.id,
+        userId: linkedUser.id,
       },
       orderBy: {
         updatedAt: "desc",
@@ -523,6 +667,7 @@ export async function GET() {
         success: true,
         testSetId: null,
         testSetName: "",
+        isLocked: false,
         rows: [],
         attendance: null,
       });
@@ -532,6 +677,7 @@ export async function GET() {
       success: true,
       testSetId: latestTestSet.id,
       testSetName: latestTestSet.name,
+      isLocked: latestTestSet.isLocked,
       rows: latestTestSet.scoreRows.map((row) => ({
         academicTerm: row.academicTermLabel,
         subjectGroup: row.subjectGroupSnapshot,
@@ -541,21 +687,21 @@ export async function GET() {
         rawScore: row.rawScore == null ? "" : String(row.rawScore),
         averageScore: row.averageScore == null ? "" : String(row.averageScore),
         standardDeviation:
-          row.standardDeviation == null
-            ? ""
-            : String(row.standardDeviation),
+          row.standardDeviation == null ? "" : String(row.standardDeviation),
         achievement: row.achievement,
         grade: row.grade == null ? "" : String(row.grade),
         enrolledStudentCount:
-          row.enrolledStudentCount == null
-            ? ""
-            : String(row.enrolledStudentCount),
+          row.enrolledStudentCount == null ? "" : String(row.enrolledStudentCount),
         achievementARatio:
           row.achievementARatio == null ? "" : String(row.achievementARatio),
         achievementBRatio:
           row.achievementBRatio == null ? "" : String(row.achievementBRatio),
         achievementCRatio:
           row.achievementCRatio == null ? "" : String(row.achievementCRatio),
+        achievementDRatio:
+          row.achievementDRatio == null ? "" : String(row.achievementDRatio),
+        achievementERatio:
+          row.achievementERatio == null ? "" : String(row.achievementERatio),
       })),
       attendance: latestTestSet.attendance
         ? {
@@ -585,14 +731,46 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const user = await getCurrentUser();
+    const linkedUser = await getCurrentAdminLinkedUser();
     const body = (await request.json()) as PostBody;
 
     const testSetId = toTrimmedString(body.testSetId);
     const testSetName = toTrimmedString(body.testSetName) || "기본 테스트셋";
 
+    if (body.unlock === true) {
+      if (!testSetId) {
+        throw new ApiError(400, "고정 해제할 테스트셋이 없습니다.", "INVALID_REQUEST");
+      }
+
+      const unlocked = await db.conversionRuleTestSet.updateMany({
+        where: {
+          id: testSetId,
+          userId: linkedUser.id,
+        },
+        data: {
+          isLocked: false,
+        },
+      });
+
+      if (unlocked.count === 0) {
+        throw new ApiError(404, "고정 해제할 테스트셋을 찾을 수 없습니다.", "NOT_FOUND");
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: "테스트 성적 고정을 해제했습니다.",
+        testSetId,
+        testSetName,
+        isLocked: false,
+      });
+    }
+
     if (!Array.isArray(body.rows)) {
-      throw new ApiError(400, "성적 데이터 형식이 올바르지 않습니다.");
+      throw new ApiError(
+        400,
+        "성적 데이터 형식이 올바르지 않습니다.",
+        "INVALID_REQUEST"
+      );
     }
 
     const normalizedRows = normalizeRows(body.rows as TestScoreRowInput[]);
@@ -610,19 +788,19 @@ export async function POST(request: Request) {
         ? await tx.conversionRuleTestSet.findFirst({
             where: {
               id: testSetId,
-              userId: user.id,
+              userId: linkedUser.id,
             },
           })
         : null;
 
       if (testSetId && !existingTestSet) {
-        throw new ApiError(404, "수정할 테스트셋을 찾을 수 없습니다.");
+        throw new ApiError(404, "수정할 테스트셋을 찾을 수 없습니다.", "NOT_FOUND");
       }
 
       if (!existingTestSet) {
         existingTestSet = await tx.conversionRuleTestSet.findFirst({
           where: {
-            userId: user.id,
+            userId: linkedUser.id,
             name: testSetName,
           },
         });
@@ -633,7 +811,7 @@ export async function POST(request: Request) {
       if (existingTestSet) {
         const duplicatedName = await tx.conversionRuleTestSet.findFirst({
           where: {
-            userId: user.id,
+            userId: linkedUser.id,
             name: testSetName,
             NOT: {
               id: existingTestSet.id,
@@ -645,7 +823,11 @@ export async function POST(request: Request) {
         });
 
         if (duplicatedName) {
-          throw new ApiError(409, "같은 이름의 테스트셋이 이미 존재합니다.");
+          throw new ApiError(
+            409,
+            "같은 이름의 테스트셋이 이미 존재합니다.",
+            "DUPLICATE_NAME"
+          );
         }
 
         const updated = await tx.conversionRuleTestSet.update({
@@ -654,6 +836,7 @@ export async function POST(request: Request) {
           },
           data: {
             name: testSetName,
+            isLocked: true,
           },
           select: {
             id: true,
@@ -676,8 +859,9 @@ export async function POST(request: Request) {
       } else {
         const created = await tx.conversionRuleTestSet.create({
           data: {
-            userId: user.id,
+            userId: linkedUser.id,
             name: testSetName,
+            isLocked: true,
           },
           select: {
             id: true,
@@ -707,6 +891,8 @@ export async function POST(request: Request) {
           achievementARatio: row.achievementARatio,
           achievementBRatio: row.achievementBRatio,
           achievementCRatio: row.achievementCRatio,
+          achievementDRatio: row.achievementDRatio,
+          achievementERatio: row.achievementERatio,
         })),
       });
 
@@ -727,9 +913,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
-      message: "테스트 성적이 저장되었습니다.",
+      message: "테스트 성적이 저장되어 고정되었습니다.",
       testSetId: savedTestSetId,
       testSetName,
+      isLocked: true,
       savedCount: parsedRows.length,
     });
   } catch (error) {

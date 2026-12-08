@@ -389,7 +389,7 @@ export default function AdminUploadCenter() {
           관리자 통합 업로드
         </h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          이 페이지에서 바로 5가지 업로드를 실행할 수 있습니다. 업로드마다
+          이 페이지에서 바로 6가지 업로드를 실행할 수 있습니다. 업로드마다
           처리 범위가 다르므로 안내 문구를 확인한 뒤 실행해 주세요.
         </p>
       </div>
@@ -414,39 +414,17 @@ export default function AdminUploadCenter() {
         <UploadCard
           id="upload-subject-catalog"
           title="교과 · 과목 업로드"
-          description="교과 / 이수구분 / 과목명 엑셀을 업로드합니다. reset 옵션을 켜면 catalog 전체를 비우고 다시 반영합니다."
+          description="교과 / 이수구분 / 과목명 엑셀을 업로드합니다. 업로드 실행 시 기존 교과 · 과목 catalog 및 관련 옵션 활성 데이터가 삭제된 뒤 새 파일 기준으로 전체 교체됩니다."
           endpoint="/api/admin/uploads/subject-catalog"
-          extraOptions={
-            <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-              <input
-                type="checkbox"
-                checked={toggleState.subjectReset ?? true}
-                onChange={(event) =>
-                  setToggleState((prev) => ({
-                    ...prev,
-                    subjectReset: event.target.checked,
-                  }))
-                }
-              />
-              <span>기존 교과 · 과목 catalog 전체 초기화 후 반영</span>
-            </label>
-          }
-          buildFormData={(file, state) => {
-            const formData = new FormData();
-            formData.append("file", file);
-            formData.append("reset", state.subjectReset ? "Y" : "N");
-            return formData;
-          }}
-          toggleState={toggleState}
-          setToggleState={setToggleState}
+          dangerNote="주의: 현재 동작은 체크 옵션과 무관하게 전체 교체입니다. 기존 studentRecordSubjectCatalog 데이터와 교과/이수구분 옵션 활성 상태가 새 파일 기준으로 다시 반영됩니다."
         />
 
         <UploadCard
           id="upload-students"
           title="학생 DB업로드"
-          description="학생 업로드 템플릿 기준으로 email / password / name / schoolCode 등의 정보를 업로드합니다. 기존 이메일이 있으면 학생 계정을 업데이트하고, 없으면 신규 생성합니다."
+          description="학생 업로드 템플릿 기준으로 email / password / name / schoolCode 등의 정보를 업로드합니다. 업로드 실행 시 기존 학생 DB 내용을 먼저 삭제한 뒤 새 파일 기준으로 전체 교체합니다."
           endpoint="/api/admin/uploads/students"
-          dangerNote="주의: 기존 관리자/상담사/학부모 계정 이메일과 충돌하는 경우 해당 행은 실패 처리됩니다."
+          dangerNote="주의: 기존 학생 계정 데이터는 업로드 시 먼저 삭제됩니다. 또한 기존 관리자/상담사/학부모 계정 이메일과 충돌하는 경우 업로드가 실패합니다."
         />
 
         <UploadCard
@@ -455,6 +433,15 @@ export default function AdminUploadCenter() {
           description="학종 역량 비율 엑셀을 업로드합니다. 업로드된 비율은 학종 적합성 평가 결과의 역량별 반영 계산에 사용됩니다."
           endpoint="/api/admin/uploads/university-comprehensive-ratios"
           dangerNote="주의: 검증을 모두 통과한 경우에만 현재 2027학년도 학종 역량 비율 데이터가 교체됩니다."
+        />
+
+        <UploadCard
+          id="upload-school-centers"
+          title="학교,센터 업로드"
+          description="현재 업로드 파일 기준(sido / sigungu / schoolName / schoolCode)으로 학교 정보를 업로드합니다. 업로드 실행 시 기존 학교 DB 내용을 먼저 삭제한 뒤 새 파일 기준으로 전체 교체합니다."
+          endpoint="/api/admin/uploads/schools"
+          accept=".csv,.xlsx,.xls"
+          dangerNote="주의: 현재 확인한 업로드 파일에는 center 관련 컬럼이 없어 School 테이블만 전체 교체됩니다. 기존 user.schoolId 연결은 삭제 전에 null 처리한 뒤 학교 데이터를 다시 적재합니다."
         />
       </div>
     </section>

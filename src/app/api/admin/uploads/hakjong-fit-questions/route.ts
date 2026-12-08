@@ -195,11 +195,7 @@ export async function POST(request: NextRequest) {
     const versions = [...new Set(activeRows.map((row) => row.version))];
 
     await prisma.$transaction(async (tx) => {
-      for (const version of versions) {
-        await tx.hakjongFitQuestion.deleteMany({
-          where: { version },
-        });
-      }
+      await tx.hakjongFitQuestion.deleteMany({});
 
       await tx.hakjongFitQuestion.createMany({
         data: activeRows.map((row) => ({
@@ -234,7 +230,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         success: true,
-        message: "학종 적합성 평가 문항 업로드가 완료되었습니다.",
+        message: "기존 학종 적합성 평가 문항을 삭제하고 업로드한 파일 내용으로 교체했습니다.",
         data: {
           sourceFileName: file.name,
           totalRows: rows.length,

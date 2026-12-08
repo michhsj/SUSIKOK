@@ -113,6 +113,29 @@ type SchoolRecordApiPayload = {
   schoolRecordGrades?: unknown;
 };
 
+type StudentSessionUser = {
+  id?: string;
+  email?: string;
+  role?: string;
+  full_name?: string;
+  phone_number?: string;
+  school_code?: string;
+  school_name?: string;
+  region?: string;
+  district?: string;
+  grade_level?: string;
+  grade_level_value?: string | number | null;
+  class_name?: string;
+  student_number?: string;
+};
+
+type StudentSessionResponse = {
+  success?: boolean;
+  authenticated?: boolean;
+  message?: string;
+  user?: unknown;
+};
+
 const SCHOOL_RECORD_API_CANDIDATES = [
   '/api/student/school-record-grades',
   '/api/student/school-records/grades',
@@ -120,7 +143,7 @@ const SCHOOL_RECORD_API_CANDIDATES = [
 ] as const;
 
 const DASHBOARD_CHART_CARD_CLASS =
-  'rounded-[24px] border-2 border-blue-950 bg-[linear-gradient(180deg,#ffffff_0%,#eff6ff_100%)] p-5 shadow-[0_18px_44px_rgba(15,23,42,0.12)] min-h-[340px] sm:min-h-[360px]';
+  'rounded-3xl border-2 border-blue-950 bg-[linear-gradient(180deg,#ffffff_0%,#eff6ff_100%)] p-5 shadow-[0_18px_44px_rgba(15,23,42,0.12)] min-h-[340px] sm:min-h-[360px]';
 
 const DASHBOARD_CHART_PLOT_HEIGHT = 210;
 
@@ -231,6 +254,38 @@ function toObjectRecord(value: unknown): Record<string, unknown> | null {
   return value != null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
+}
+
+function normalizeStudentSessionUser(value: unknown): StudentSessionUser | null {
+  const row = toObjectRecord(value);
+  if (!row) return null;
+
+  return {
+    id: typeof row.id === 'string' ? row.id : undefined,
+    email: typeof row.email === 'string' ? row.email : undefined,
+    role: typeof row.role === 'string' ? row.role : undefined,
+    full_name: typeof row.full_name === 'string' ? row.full_name : undefined,
+    phone_number:
+      typeof row.phone_number === 'string' ? row.phone_number : undefined,
+    school_code:
+      typeof row.school_code === 'string' ? row.school_code : undefined,
+    school_name:
+      typeof row.school_name === 'string' ? row.school_name : undefined,
+    region: typeof row.region === 'string' ? row.region : undefined,
+    district: typeof row.district === 'string' ? row.district : undefined,
+    grade_level:
+      typeof row.grade_level === 'string' ? row.grade_level : undefined,
+    grade_level_value:
+      typeof row.grade_level_value === 'number' ||
+      typeof row.grade_level_value === 'string' ||
+      row.grade_level_value == null
+        ? row.grade_level_value
+        : null,
+    class_name:
+      typeof row.class_name === 'string' ? row.class_name : undefined,
+    student_number:
+      typeof row.student_number === 'string' ? row.student_number : undefined,
+  };
 }
 
 function normalizeSchoolRecordGradeRow(value: unknown): SchoolRecordGradeRow | null {
@@ -578,13 +633,13 @@ function getStrengthAndWeakness(exam: SavedMockExamRecord | null): {
       score: normalizeGradeToScore(toNumber(exam.englishGrade)),
     },
     {
-      label: '탐구1',
+      label: '사회탐구',
       score:
         toNumber(exam.inquiry1Percentile) ??
         normalizeGradeToScore(toNumber(exam.inquiry1Grade)),
     },
     {
-      label: '탐구2',
+      label: '과학탐구',
       score:
         toNumber(exam.inquiry2Percentile) ??
         normalizeGradeToScore(toNumber(exam.inquiry2Grade)),
@@ -731,14 +786,14 @@ function getSubjectComparisonData(
       previousDisplay: englishPrevious.display,
     },
     {
-      label: '탐구1',
+      label: '사회탐구',
       latestValue: inquiry1Latest.value,
       previousValue: inquiry1Previous.value,
       latestDisplay: inquiry1Latest.display,
       previousDisplay: inquiry1Previous.display,
     },
     {
-      label: '탐구2',
+      label: '과학탐구',
       latestValue: inquiry2Latest.value,
       previousValue: inquiry2Previous.value,
       latestDisplay: inquiry2Latest.display,
@@ -1477,7 +1532,7 @@ function HakjongFitDashboardChart({
                         {formatScore(item.convertedScore)}
                       </div>
 
-                      <div className="relative flex h-[150px] w-full max-w-[72px] items-end overflow-hidden rounded-t-[18px] bg-slate-100 shadow-inner sm:h-[160px] sm:max-w-[84px]">
+                      <div className="relative flex h-37.5 w-full max-w-18 items-end overflow-hidden rounded-t-[18px] bg-slate-100 shadow-inner sm:h-40 sm:max-w-21">
                         <div
                           className="w-full rounded-t-[18px] bg-[linear-gradient(180deg,#bfdbfe_0%,#60a5fa_28%,#2563eb_62%,#1d4ed8_100%)] transition-all duration-500"
                           style={{ height: `${barHeight}%` }}
@@ -1521,6 +1576,7 @@ export default function DashboardPage() {
   const [schoolRecordRows, setSchoolRecordRows] = useState<SchoolRecordGradeRow[]>([]);
   const [isSchoolRecordLoading, setIsSchoolRecordLoading] = useState(true);
   const [schoolRecordLoadError, setSchoolRecordLoadError] = useState<string | null>(null);
+  const [studentUser, setStudentUser] = useState<StudentSessionUser | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -1534,7 +1590,12 @@ export default function DashboardPage() {
         setIsSchoolRecordLoading(true);
         setSchoolRecordLoadError(null);
 
-        const [mockExamResponse, hakjongResponse, schoolRecordResult] = await Promise.all([
+        const [
+          mockExamResponse,
+          hakjongResponse,
+          schoolRecordResult,
+          studentSessionResponse,
+        ] = await Promise.all([
           fetch('/api/student/mock-exams', {
             method: 'GET',
             cache: 'no-store',
@@ -1544,6 +1605,10 @@ export default function DashboardPage() {
             cache: 'no-store',
           }),
           loadSchoolRecordRows(),
+          fetch('/api/auth/student-session', {
+            method: 'GET',
+            cache: 'no-store',
+          }),
         ]);
 
         const mockExamPayload = (await mockExamResponse.json().catch(() => null)) as
@@ -1596,12 +1661,22 @@ export default function DashboardPage() {
           nextHakjongDomains = hakjongPayload.resultSummary.domains ?? [];
         }
 
+        const studentSessionPayload = (await studentSessionResponse.json().catch(() => null)) as
+          | StudentSessionResponse
+          | null;
+
+        const nextStudentUser =
+          studentSessionResponse.ok && studentSessionPayload
+            ? normalizeStudentSessionUser(studentSessionPayload.user)
+            : null;
+
         if (!isMounted) return;
 
         setRecords(nextRecords);
         setHakjongDomains(nextHakjongDomains);
         setSchoolRecordRows(schoolRecordResult.rows);
         setSchoolRecordLoadError(schoolRecordResult.error);
+        setStudentUser(nextStudentUser);
       } catch (error) {
         if (!isMounted) return;
 
@@ -1675,6 +1750,31 @@ export default function DashboardPage() {
   const latestExamShortLabel = latestExam ? fullExamLabel(latestExam) : '데이터 없음';
   const previousExamShortLabel = previousExam ? fullExamLabel(previousExam) : '이전 없음';
 
+  const studentDisplayName =
+    typeof studentUser?.full_name === 'string' && studentUser.full_name.trim()
+      ? studentUser.full_name.trim()
+      : '학생';
+  const studentSchoolName =
+    typeof studentUser?.school_name === 'string' && studentUser.school_name.trim()
+      ? studentUser.school_name.trim()
+      : '-';
+  const studentGradeLabel =
+    typeof studentUser?.grade_level === 'string' && studentUser.grade_level.trim()
+      ? studentUser.grade_level.trim()
+      : '-';
+  const studentClassLabel =
+    typeof studentUser?.class_name === 'string' && studentUser.class_name.trim()
+      ? studentUser.class_name.trim().endsWith('반')
+        ? studentUser.class_name.trim()
+        : `${studentUser.class_name.trim()}반`
+      : '-';
+  const studentNumberLabel =
+    typeof studentUser?.student_number === 'string' && studentUser.student_number.trim()
+      ? studentUser.student_number.trim().endsWith('번')
+        ? studentUser.student_number.trim()
+        : `${studentUser.student_number.trim()}번`
+      : '-';
+
   const deltaNode =
     gradeDelta == null ? (
       <span className="text-slate-400">-</span>
@@ -1688,28 +1788,78 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <section className="overflow-hidden rounded-[32px] border-2 border-blue-950 bg-[linear-gradient(180deg,#ffffff_0%,#eff6ff_100%)] shadow-[0_30px_90px_rgba(15,23,42,0.14)]">
+      <section className="overflow-hidden rounded-4xl border-2 border-blue-950 bg-[linear-gradient(180deg,#ffffff_0%,#eff6ff_100%)] shadow-[0_30px_90px_rgba(15,23,42,0.14)]">
         <div className="relative overflow-hidden border-b border-blue-950 bg-[linear-gradient(135deg,#0f172a_0%,#172554_45%,#1d4ed8_100%)] px-5 py-7 sm:px-7 sm:py-8 lg:px-10">
-          <div className="relative">
-            <div className="inline-flex items-center rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.16em] text-white shadow-sm backdrop-blur-sm">
-              Dashboard Summary
+          <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between lg:gap-8">
+            <div className="min-w-0 flex-1">
+              <div className="inline-flex items-center rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.16em] text-white shadow-sm backdrop-blur-sm">
+                Dashboard Summary
+              </div>
+
+              <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+                학생 대시보드
+              </h1>
+
+              <p className="mt-3 text-sm leading-7 text-blue-50 sm:text-base">
+                내신 성적, 모의고사 성적, 입결 검색, 입시 전략을 한눈에 확인하는 요약 페이지입니다.
+              </p>
             </div>
 
-            <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
-              학생 대시보드
-            </h1>
-
-            <p className="mt-3 text-sm leading-7 text-blue-50 sm:text-base">
-              내신 성적, 모의고사 성적, 입결 검색, 입시 전략을 한눈에 확인하는 요약 페이지입니다.
-            </p>
+            <a
+              href="http://localhost:3000/student-admin"
+              className="inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2.5 self-start rounded-2xl border-2 border-white/80 bg-white px-5 py-3 text-center text-sm font-extrabold leading-6 text-blue-950! shadow-[0_10px_28px_rgba(0,0,0,0.18)] transition duration-200 hover:-translate-y-0.5 hover:bg-blue-50 hover:shadow-[0_14px_32px_rgba(0,0,0,0.22)] focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white motion-reduce:transform-none motion-reduce:transition-none sm:w-auto lg:ml-auto lg:self-center"
+            >
+              <svg
+                aria-hidden="true"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="shrink-0"
+              >
+                <path d="M10 17l-5-5 5-5" />
+                <path d="M5 12h14" />
+              </svg>
+              <span>유니콕 학생 대시보드로 이동</span>
+            </a>
           </div>
         </div>
 
         <div className="p-6 lg:p-8">
-          <div className="rounded-[24px] border-2 border-blue-900 bg-[linear-gradient(180deg,#eff6ff_0%,#dbeafe_100%)] p-6">
-            <p className="text-sm text-slate-600">
-              이 영역은 우선 유지했습니다. 내신 성적 요약 기준이 정해지면 모의고사 섹션 위쪽에 맞춰서 같은 스타일로 이어서 구성하면 됩니다.
-            </p>
+          <div className="rounded-3xl border-2 border-blue-900 bg-[linear-gradient(180deg,#eff6ff_0%,#dbeafe_100%)] p-6">
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-[18px] border border-blue-200 bg-white/80 px-4 py-4 shadow-sm">
+                <p className="text-[12px] font-bold text-slate-500">학생 이름</p>
+                <p className="mt-2 text-[18px] font-extrabold tracking-tight text-slate-950">
+                  {studentDisplayName}
+                </p>
+              </div>
+
+              <div className="rounded-[18px] border border-blue-200 bg-white/80 px-4 py-4 shadow-sm">
+                <p className="text-[12px] font-bold text-slate-500">소속 학교</p>
+                <p className="mt-2 text-[18px] font-extrabold tracking-tight text-slate-950">
+                  {studentSchoolName}
+                </p>
+              </div>
+
+              <div className="rounded-[18px] border border-blue-200 bg-white/80 px-4 py-4 shadow-sm">
+                <p className="text-[12px] font-bold text-slate-500">학년 / 반</p>
+                <p className="mt-2 text-[18px] font-extrabold tracking-tight text-slate-950">
+                  {studentGradeLabel} · {studentClassLabel}
+                </p>
+              </div>
+
+              <div className="rounded-[18px] border border-blue-200 bg-white/80 px-4 py-4 shadow-sm">
+                <p className="text-[12px] font-bold text-slate-500">번호</p>
+                <p className="mt-2 text-[18px] font-extrabold tracking-tight text-slate-950">
+                  {studentNumberLabel}
+                </p>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -1797,15 +1947,15 @@ export default function DashboardPage() {
         </div>
 
         {isSchoolRecordLoading ? (
-          <div className="rounded-[24px] border-2 border-blue-950 bg-[linear-gradient(180deg,#ffffff_0%,#eff6ff_100%)] p-6 text-sm font-semibold text-blue-950 shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
+          <div className="rounded-3xl border-2 border-blue-950 bg-[linear-gradient(180deg,#ffffff_0%,#eff6ff_100%)] p-6 text-sm font-semibold text-blue-950 shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
             내신 성적 데이터를 불러오는 중입니다...
           </div>
         ) : schoolRecordLoadError ? (
-          <div className="rounded-[24px] border-2 border-red-500 bg-[linear-gradient(180deg,#fff1f2_0%,#ffe4e6_100%)] p-6 text-sm font-semibold text-red-700 shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
+          <div className="rounded-3xl border-2 border-red-500 bg-[linear-gradient(180deg,#fff1f2_0%,#ffe4e6_100%)] p-6 text-sm font-semibold text-red-700 shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
             {schoolRecordLoadError}
           </div>
         ) : !schoolRecordRows.length ? (
-          <div className="rounded-[24px] border-2 border-dashed border-blue-400 bg-[linear-gradient(180deg,#ffffff_0%,#eff6ff_100%)] p-8 text-center shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
+          <div className="rounded-3xl border-2 border-dashed border-blue-400 bg-[linear-gradient(180deg,#ffffff_0%,#eff6ff_100%)] p-8 text-center shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
             <p className="text-base font-bold text-slate-900">
               아직 연결된 내신 성적 데이터가 없습니다.
             </p>
@@ -1836,15 +1986,15 @@ export default function DashboardPage() {
         </div>
 
         {isLoading ? (
-          <div className="rounded-[24px] border-2 border-blue-950 bg-[linear-gradient(180deg,#ffffff_0%,#eff6ff_100%)] p-6 text-sm font-semibold text-blue-950 shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
+          <div className="rounded-3xl border-2 border-blue-950 bg-[linear-gradient(180deg,#ffffff_0%,#eff6ff_100%)] p-6 text-sm font-semibold text-blue-950 shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
             모의고사 데이터를 불러오는 중입니다...
           </div>
         ) : loadError ? (
-          <div className="rounded-[24px] border-2 border-red-500 bg-[linear-gradient(180deg,#fff1f2_0%,#ffe4e6_100%)] p-6 text-sm font-semibold text-red-700 shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
+          <div className="rounded-3xl border-2 border-red-500 bg-[linear-gradient(180deg,#fff1f2_0%,#ffe4e6_100%)] p-6 text-sm font-semibold text-red-700 shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
             {loadError}
           </div>
         ) : !savedExams.length ? (
-          <div className="rounded-[24px] border-2 border-dashed border-blue-400 bg-[linear-gradient(180deg,#ffffff_0%,#eff6ff_100%)] p-8 text-center shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
+          <div className="rounded-3xl border-2 border-dashed border-blue-400 bg-[linear-gradient(180deg,#ffffff_0%,#eff6ff_100%)] p-8 text-center shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
             <p className="text-base font-bold text-slate-900">
               아직 저장된 모의고사 성적이 없습니다.
             </p>
@@ -1927,15 +2077,15 @@ export default function DashboardPage() {
         </div>
 
         {isHakjongLoading ? (
-          <div className="rounded-[24px] border-2 border-blue-950 bg-[linear-gradient(180deg,#ffffff_0%,#eff6ff_100%)] p-6 text-sm font-semibold text-blue-950 shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
+          <div className="rounded-3xl border-2 border-blue-950 bg-[linear-gradient(180deg,#ffffff_0%,#eff6ff_100%)] p-6 text-sm font-semibold text-blue-950 shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
             학종 검사 결과를 불러오는 중입니다...
           </div>
         ) : hakjongLoadError ? (
-          <div className="rounded-[24px] border-2 border-red-500 bg-[linear-gradient(180deg,#fff1f2_0%,#ffe4e6_100%)] p-6 text-sm font-semibold text-red-700 shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
+          <div className="rounded-3xl border-2 border-red-500 bg-[linear-gradient(180deg,#fff1f2_0%,#ffe4e6_100%)] p-6 text-sm font-semibold text-red-700 shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
             {hakjongLoadError}
           </div>
         ) : hakjongDomains.length === 0 ? (
-          <div className="rounded-[24px] border-2 border-dashed border-blue-400 bg-[linear-gradient(180deg,#ffffff_0%,#eff6ff_100%)] p-8 text-center shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
+          <div className="rounded-3xl border-2 border-dashed border-blue-400 bg-[linear-gradient(180deg,#ffffff_0%,#eff6ff_100%)] p-8 text-center shadow-[0_14px_36px_rgba(15,23,42,0.10)]">
             <p className="text-base font-bold text-slate-900">
               아직 완료된 학종 적합성 검사 결과가 없습니다.
             </p>

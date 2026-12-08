@@ -123,8 +123,8 @@ export default function AdminLoginForm() {
             pageMessage.tone === "success"
               ? "bg-emerald-50 text-emerald-700"
               : pageMessage.tone === "error"
-              ? "bg-rose-50 text-rose-700"
-              : "bg-slate-100 text-slate-700"
+                ? "bg-rose-50 text-rose-700"
+                : "bg-slate-100 text-slate-700"
           }`}
         >
           {pageMessage.text}

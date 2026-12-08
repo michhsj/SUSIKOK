@@ -1,4 +1,3 @@
-//src\app\(student)\student\records\excel\page.tsx
 "use client";
 
 import { useEffect, useState, type ChangeEvent } from "react";
@@ -22,6 +21,8 @@ type GradeRow = {
   achievementARatio: string;
   achievementBRatio: string;
   achievementCRatio: string;
+  achievementDRatio: string;
+  achievementERatio: string;
 };
 
 type SavedGradeRow = Partial<GradeRow>;
@@ -33,14 +34,15 @@ const TEMPLATE_HEADERS = [
   "과목명",
   "학점",
   "원점수",
-  "평균",
-  "표준편차",
-  "등급",
+  "과목평균",
   "성취도",
-  "재적수",
   "A비율",
   "B비율",
   "C비율",
+  "D비율",
+  "E비율",
+  "석차등급",
+  "수강자수",
 ] as const;
 
 const HEADER_ROW_INDEX = 3;
@@ -112,6 +114,8 @@ export default function StudentRecordsExcelPage() {
                 achievementARatio: String(row.achievementARatio ?? ""),
                 achievementBRatio: String(row.achievementBRatio ?? ""),
                 achievementCRatio: String(row.achievementCRatio ?? ""),
+                achievementDRatio: String(row.achievementDRatio ?? ""),
+                achievementERatio: String(row.achievementERatio ?? ""),
               }))
             );
           } else {
@@ -214,14 +218,16 @@ export default function StudentRecordsExcelPage() {
             subjectName: getValue("과목명"),
             credits: getValue("학점"),
             rawScore: getValue("원점수"),
-            averageScore: getValue("평균"),
-            standardDeviation: getValue("표준편차"),
-            grade: getValue("등급"),
+            averageScore: getValue("과목평균"),
+            standardDeviation: "",
+            grade: getValue("석차등급"),
             achievement: getValue("성취도"),
-            enrolledStudentCount: getValue("재적수"),
+            enrolledStudentCount: getValue("수강자수"),
             achievementARatio: getValue("A비율"),
             achievementBRatio: getValue("B비율"),
             achievementCRatio: getValue("C비율"),
+            achievementDRatio: getValue("D비율"),
+            achievementERatio: getValue("E비율"),
           };
         })
         .filter(
@@ -233,13 +239,14 @@ export default function StudentRecordsExcelPage() {
             row.credits ||
             row.rawScore ||
             row.averageScore ||
-            row.standardDeviation ||
             row.grade ||
             row.achievement ||
             row.enrolledStudentCount ||
             row.achievementARatio ||
             row.achievementBRatio ||
-            row.achievementCRatio
+            row.achievementCRatio ||
+            row.achievementDRatio ||
+            row.achievementERatio
         );
 
       if (!parsedRows.length) {
@@ -289,6 +296,8 @@ export default function StudentRecordsExcelPage() {
             achievementARatio: row.achievementARatio,
             achievementBRatio: row.achievementBRatio,
             achievementCRatio: row.achievementCRatio,
+            achievementDRatio: row.achievementDRatio,
+            achievementERatio: row.achievementERatio,
           })),
         }),
       });
@@ -516,7 +525,7 @@ export default function StudentRecordsExcelPage() {
                     </div>
                     <div className="col-span-2">
                       <div className="font-bold text-slate-500">과목명</div>
-                      <div className="break-words font-semibold text-slate-900">
+                      <div className="wrap-break-word font-semibold text-slate-900">
                         {row.subjectName || "-"}
                       </div>
                     </div>
@@ -529,31 +538,15 @@ export default function StudentRecordsExcelPage() {
                       <div className="text-slate-800">{row.rawScore || "-"}</div>
                     </div>
                     <div>
-                      <div className="font-bold text-slate-500">평균</div>
+                      <div className="font-bold text-slate-500">과목평균</div>
                       <div className="text-slate-800">
                         {row.averageScore || "-"}
                       </div>
                     </div>
                     <div>
-                      <div className="font-bold text-slate-500">표준편차</div>
-                      <div className="text-slate-800">
-                        {row.standardDeviation || "-"}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="font-bold text-slate-500">등급</div>
-                      <div className="text-slate-800">{row.grade || "-"}</div>
-                    </div>
-                    <div>
                       <div className="font-bold text-slate-500">성취도</div>
                       <div className="text-slate-800">
                         {row.achievement || "-"}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="font-bold text-slate-500">재적수</div>
-                      <div className="text-slate-800">
-                        {row.enrolledStudentCount || "-"}
                       </div>
                     </div>
                     <div>
@@ -574,6 +567,28 @@ export default function StudentRecordsExcelPage() {
                         {row.achievementCRatio || "-"}
                       </div>
                     </div>
+                    <div>
+                      <div className="font-bold text-slate-500">D비율</div>
+                      <div className="text-slate-800">
+                        {row.achievementDRatio || "-"}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-bold text-slate-500">E비율</div>
+                      <div className="text-slate-800">
+                        {row.achievementERatio || "-"}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="font-bold text-slate-500">석차등급</div>
+                      <div className="text-slate-800">{row.grade || "-"}</div>
+                    </div>
+                    <div>
+                      <div className="font-bold text-slate-500">수강자수</div>
+                      <div className="text-slate-800">
+                        {row.enrolledStudentCount || "-"}
+                      </div>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -583,18 +598,19 @@ export default function StudentRecordsExcelPage() {
           <div className="mt-4 hidden rounded-2xl border border-slate-200 lg:block">
             <table className="w-full table-fixed border-collapse text-[11px] leading-4">
               <colgroup>
-                <col className="w-[8.5%]" />
-                <col className="w-[7.5%]" />
-                <col className="w-[8.5%]" />
+                <col className="w-[9%]" />
+                <col className="w-[9%]" />
+                <col className="w-[9%]" />
                 <col className="w-[13%]" />
                 <col className="w-[4.5%]" />
-                <col className="w-[6%]" />
-                <col className="w-[6%]" />
+                <col className="w-[5.5%]" />
                 <col className="w-[6%]" />
                 <col className="w-[5%]" />
-                <col className="w-[5.5%]" />
-                <col className="w-[8.5%]" />
-                <col className="w-[7%]" />
+                <col className="w-[5%]" />
+                <col className="w-[5%]" />
+                <col className="w-[5%]" />
+                <col className="w-[5%]" />
+                <col className="w-[5%]" />
                 <col className="w-[7%]" />
                 <col className="w-[7%]" />
               </colgroup>
@@ -620,28 +636,31 @@ export default function StudentRecordsExcelPage() {
                     원점수
                   </th>
                   <th className="border-b border-slate-200 px-2 py-2 font-bold">
-                    평균
-                  </th>
-                  <th className="border-b border-slate-200 px-2 py-2 font-bold">
-                    표준편차
-                  </th>
-                  <th className="border-b border-slate-200 px-2 py-2 font-bold">
-                    등급
+                    과목평균
                   </th>
                   <th className="border-b border-slate-200 px-2 py-2 font-bold">
                     성취도
                   </th>
                   <th className="border-b border-slate-200 px-2 py-2 font-bold">
-                    재적수
+                    A
                   </th>
                   <th className="border-b border-slate-200 px-2 py-2 font-bold">
-                    A비율
+                    B
                   </th>
                   <th className="border-b border-slate-200 px-2 py-2 font-bold">
-                    B비율
+                    C
                   </th>
                   <th className="border-b border-slate-200 px-2 py-2 font-bold">
-                    C비율
+                    D
+                  </th>
+                  <th className="border-b border-slate-200 px-2 py-2 font-bold">
+                    E
+                  </th>
+                  <th className="border-b border-slate-200 px-2 py-2 font-bold">
+                    석차등급
+                  </th>
+                  <th className="border-b border-slate-200 px-2 py-2 font-bold">
+                    수강자수
                   </th>
                 </tr>
               </thead>
@@ -665,7 +684,7 @@ export default function StudentRecordsExcelPage() {
                       </span>
                     </td>
                     <td className="border-b border-slate-100 px-2 py-2 font-semibold text-slate-900">
-                      <span className="break-words whitespace-normal">
+                      <span className="wrap-break-word whitespace-normal">
                         {row.subjectName || "-"}
                       </span>
                     </td>
@@ -679,16 +698,7 @@ export default function StudentRecordsExcelPage() {
                       {row.averageScore || "-"}
                     </td>
                     <td className="border-b border-slate-100 px-2 py-2 text-slate-700">
-                      {row.standardDeviation || "-"}
-                    </td>
-                    <td className="border-b border-slate-100 px-2 py-2 text-slate-700">
-                      {row.grade || "-"}
-                    </td>
-                    <td className="border-b border-slate-100 px-2 py-2 text-slate-700">
                       {row.achievement || "-"}
-                    </td>
-                    <td className="border-b border-slate-100 px-2 py-2 text-slate-700">
-                      {row.enrolledStudentCount || "-"}
                     </td>
                     <td className="border-b border-slate-100 px-2 py-2 text-slate-700">
                       {row.achievementARatio || "-"}
@@ -698,6 +708,18 @@ export default function StudentRecordsExcelPage() {
                     </td>
                     <td className="border-b border-slate-100 px-2 py-2 text-slate-700">
                       {row.achievementCRatio || "-"}
+                    </td>
+                    <td className="border-b border-slate-100 px-2 py-2 text-slate-700">
+                      {row.achievementDRatio || "-"}
+                    </td>
+                    <td className="border-b border-slate-100 px-2 py-2 text-slate-700">
+                      {row.achievementERatio || "-"}
+                    </td>
+                    <td className="border-b border-slate-100 px-2 py-2 text-slate-700">
+                      {row.grade || "-"}
+                    </td>
+                    <td className="border-b border-slate-100 px-2 py-2 text-slate-700">
+                      {row.enrolledStudentCount || "-"}
                     </td>
                   </tr>
                 ))}

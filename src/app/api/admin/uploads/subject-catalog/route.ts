@@ -37,11 +37,6 @@ function toTrimmedString(value: unknown) {
   return String(value ?? "").trim();
 }
 
-function parseBooleanFlag(value: FormDataEntryValue | null) {
-  const text = String(value ?? "").trim().toUpperCase();
-  return text === "Y" || text === "1" || text === "TRUE" || text === "ON";
-}
-
 function normalizeCatalogRowsFromBuffer(buffer: Buffer): CatalogRow[] {
   const workbook = XLSX.read(buffer, { type: "buffer" });
   const firstSheetName = workbook.SheetNames[0];
@@ -119,155 +114,113 @@ function normalizeCatalogRowsFromBuffer(buffer: Buffer): CatalogRow[] {
   return Array.from(uniqueRows.values());
 }
 
-async function syncSubjectGroupOptions(rows: CatalogRow[]) {
-  const uniqueNames = Array.from(new Set(rows.map((row) => row.subjectGroup)));
-
-  const existing = await prisma.subjectGroupOption.findMany({
-    select: {
-      id: true,
-      name: true,
-      isActive: true,
-      displayOrder: true,
-    },
-  });
-
-  const existingByName = new Map(
-    existing.map((item) => [toTrimmedString(item.name), item])
+async function replaceSubjectCatalog(rows: CatalogRow[]) {
+  const uniqueSubjectGroups = Array.from(
+    new Set(rows.map((row) => row.subjectGroup))
+  );
+  const uniqueCompletionTypes = Array.from(
+    new Set(rows.map((row) => row.completionType))
   );
 
-  for (const [index, name] of uniqueNames.entries()) {
-    const found = existingByName.get(name);
+  await prisma.$transaction(async (tx) => {
+    await tx.studentRecordSubjectCatalog.deleteMany({});
 
-    if (!found) {
-      await prisma.subjectGroupOption.create({
-        data: {
-          name,
-          displayOrder: index,
-          isActive: true,
-        },
-      });
-      continue;
-    }
-
-    if (!found.isActive || found.displayOrder !== index) {
-      await prisma.subjectGroupOption.update({
-        where: { id: found.id },
-        data: {
-          isActive: true,
-          displayOrder: index,
-        },
-      });
-    }
-  }
-}
-
-async function syncCompletionTypeOptions(rows: CatalogRow[]) {
-  const uniqueNames = Array.from(new Set(rows.map((row) => row.completionType)));
-
-  const existing = await prisma.completionTypeOption.findMany({
-    select: {
-      id: true,
-      name: true,
-      isActive: true,
-      displayOrder: true,
-    },
-  });
-
-  const existingByName = new Map(
-    existing.map((item) => [toTrimmedString(item.name), item])
-  );
-
-  for (const [index, name] of uniqueNames.entries()) {
-    const found = existingByName.get(name);
-
-    if (!found) {
-      await prisma.completionTypeOption.create({
-        data: {
-          name,
-          displayOrder: index,
-          isActive: true,
-        },
-      });
-      continue;
-    }
-
-    if (!found.isActive || found.displayOrder !== index) {
-      await prisma.completionTypeOption.update({
-        where: { id: found.id },
-        data: {
-          isActive: true,
-          displayOrder: index,
-        },
-      });
-    }
-  }
-}
-
-async function syncSubjectCatalog(rows: CatalogRow[], reset: boolean) {
-  if (reset) {
-    await prisma.studentRecordSubjectCatalog.deleteMany({});
-    await prisma.subjectGroupOption.updateMany({
+    await tx.subjectGroupOption.updateMany({
       data: {
         isActive: false,
       },
     });
-    await prisma.completionTypeOption.updateMany({
+
+    await tx.completionTypeOption.updateMany({
       data: {
         isActive: false,
       },
     });
-  }
 
-  const existing = await prisma.studentRecordSubjectCatalog.findMany({
-    select: {
-      id: true,
-      subjectGroup: true,
-      completionType: true,
-      subjectName: true,
-      isActive: true,
-      displayOrder: true,
-    },
-  });
+    const existingSubjectGroups = await tx.subjectGroupOption.findMany({
+      select: {
+        id: true,
+        name: true,
+      },
+    });
 
-  const existingByKey = new Map(
-    existing.map((item) => [
-      [
-        toTrimmedString(item.subjectGroup),
-        toTrimmedString(item.completionType),
-        toTrimmedString(item.subjectName),
-      ].join("|||"),
-      item,
-    ])
-  );
+    const existingSubjectGroupsByName = new Map(
+      existingSubjectGroups.map((item) => [toTrimmedString(item.name), item])
+    );
 
-  for (const row of rows) {
-    const key = [row.subjectGroup, row.completionType, row.subjectName].join("|||");
+    for (const [index, name] of uniqueSubjectGroups.entries()) {
+      const found = existingSubjectGroupsByName.get(name);
 
-    const found = existingByKey.get(key);
+      if (!found) {
+        await tx.subjectGroupOption.create({
+          data: {
+            name,
+            displayOrder: index,
+            isActive: true,
+          },
+        });
+        continue;
+      }
 
-    if (!found) {
-      await prisma.studentRecordSubjectCatalog.create({
-        data: {
-          subjectGroup: row.subjectGroup,
-          completionType: row.completionType,
-          subjectName: row.subjectName,
-          displayOrder: row.displayOrder,
-          isActive: true,
-        },
-      });
-      continue;
-    }
-
-    if (!found.isActive || found.displayOrder !== row.displayOrder) {
-      await prisma.studentRecordSubjectCatalog.update({
+      await tx.subjectGroupOption.update({
         where: { id: found.id },
         data: {
           isActive: true,
-          displayOrder: row.displayOrder,
+          displayOrder: index,
         },
       });
     }
-  }
+
+    const existingCompletionTypes = await tx.completionTypeOption.findMany({
+      select: {
+        id: true,
+        name: true,
+      },
+    });
+
+    const existingCompletionTypesByName = new Map(
+      existingCompletionTypes.map((item) => [toTrimmedString(item.name), item])
+    );
+
+    for (const [index, name] of uniqueCompletionTypes.entries()) {
+      const found = existingCompletionTypesByName.get(name);
+
+      if (!found) {
+        await tx.completionTypeOption.create({
+          data: {
+            name,
+            displayOrder: index,
+            isActive: true,
+          },
+        });
+        continue;
+      }
+
+      await tx.completionTypeOption.update({
+        where: { id: found.id },
+        data: {
+          isActive: true,
+          displayOrder: index,
+        },
+      });
+    }
+
+    await tx.studentRecordSubjectCatalog.createMany({
+      data: rows.map((row) => ({
+        subjectGroup: row.subjectGroup,
+        completionType: row.completionType,
+        subjectName: row.subjectName,
+        displayOrder: row.displayOrder,
+        isActive: true,
+      })),
+    });
+  });
+
+  return {
+    subjectGroupCount: uniqueSubjectGroups.length,
+    completionTypeCount: uniqueCompletionTypes.length,
+    subjectCount: rows.length,
+  };
 }
 
 export async function POST(request: NextRequest) {
@@ -280,7 +233,6 @@ export async function POST(request: NextRequest) {
   try {
     const formData = await request.formData();
     const file = formData.get("file");
-    const reset = parseBooleanFlag(formData.get("reset"));
 
     if (!(file instanceof File)) {
       return jsonError("업로드할 파일이 필요합니다.", 400);
@@ -295,21 +247,20 @@ export async function POST(request: NextRequest) {
       return jsonError("가져올 subject catalog 데이터가 없습니다.", 400);
     }
 
-    await syncSubjectGroupOptions(rows);
-    await syncCompletionTypeOptions(rows);
-    await syncSubjectCatalog(rows, reset);
+    const replaceResult = await replaceSubjectCatalog(rows);
 
     return NextResponse.json(
       {
         success: true,
-        message: "교과 · 과목 업로드가 완료되었습니다.",
+        message:
+          "교과 · 과목 업로드가 완료되었습니다. 기존 DB 내용을 비우고 새 파일 기준으로 전체 교체했습니다.",
         data: {
           sourceFileName: file.name,
-          reset,
+          reset: true,
           uniqueRows: rows.length,
-          subjectGroupCount: new Set(rows.map((row) => row.subjectGroup)).size,
-          completionTypeCount: new Set(rows.map((row) => row.completionType)).size,
-          subjectCount: rows.length,
+          subjectGroupCount: replaceResult.subjectGroupCount,
+          completionTypeCount: replaceResult.completionTypeCount,
+          subjectCount: replaceResult.subjectCount,
         },
       },
       { status: 200 }

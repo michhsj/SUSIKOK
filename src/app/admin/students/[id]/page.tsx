@@ -15,9 +15,11 @@ import {
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 type CardTone = "blue" | "green" | "amber" | "pink";
 type PaymentSelectValue = "UNPAID" | "PAID" | "EXPIRED";
-
 type SavedRecruitmentUnitRow = {
   id: string;
   universityName: string;
@@ -433,13 +435,13 @@ function InlineValue({
 async function getStudentDetailData(studentId: string) {
   const now = new Date();
 
-  const user = await prisma.user.findFirst({
+  const user = await prisma.user.findUnique({
     where: {
       id: studentId,
-      role: UserRole.STUDENT,
     },
     select: {
       id: true,
+      role: true,
       name: true,
       email: true,
       phone: true,
@@ -553,7 +555,7 @@ async function getStudentDetailData(studentId: string) {
     },
   });
 
-  if (!user) {
+  if (!user || user.role !== UserRole.STUDENT) {
     notFound();
   }
 
@@ -595,15 +597,47 @@ async function getStudentDetailData(studentId: string) {
   };
 }
 
+type AdminStudentDetailPageParams = { id: string } | Promise<{ id: string }>;
+
+async function resolveAdminStudentDetailPageParams(
+  params: AdminStudentDetailPageParams
+) {
+  const resolved = await Promise.resolve(params);
+  const rawId = typeof resolved?.id === "string" ? resolved.id : "";
+
+  let id = rawId.trim();
+
+  try {
+    id = decodeURIComponent(id).trim();
+  } catch {
+    id = rawId.trim();
+  }
+
+  if (!id) {
+    notFound();
+  }
+
+  return { id };
+}
+
 export default async function AdminStudentDetailPage({
   params,
 }: {
-  params: { id: string };
+  params: AdminStudentDetailPageParams;
 }) {
   noStore();
 
-  const { user, latestRecord, latestMock, paymentState, calculationState, savedRecruitmentUnits } =
-    await getStudentDetailData(params.id);
+  const { id } = await resolveAdminStudentDetailPageParams(params);
+
+  const {
+    user,
+    latestRecord,
+    latestMock,
+    paymentState,
+    calculationState,
+    savedRecruitmentUnits,
+  } = await getStudentDetailData(id);
+
 
   return (
     <main className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(148,163,184,0.10),_transparent_35%),linear-gradient(to_bottom,_#f8fafc,_#eef2f7)]">

@@ -9,7 +9,6 @@ const menus = [
   { href: "/student/mock-exams", label: "모의고사 입력" },
   { href: "/student/hakjong-fit", label: "학종 적합성 평가" },
   { href: "/student/admissions", label: "수시 입결 검색" },
-  { href: "/student/payment", label: "내 성적으로 분석하기" },
   { href: "/student/strategy", label: "나의 입시 전략" },
   { href: "/my", label: "내 정보" },
 ];
@@ -37,10 +36,10 @@ export default function StudentMenuBar() {
                 key={menu.href}
                 href={menu.href}
                 className={[
-                  "inline-flex items-center rounded-full px-4 py-2 text-sm font-bold transition",
+                  "inline-flex items-center rounded-full px-4 py-2 text-[17.5px] font-bold transition",
                   active
-                    ? "bg-white !text-blue-900 shadow-sm"
-                    : "!text-white hover:bg-white/10",
+                    ? "bg-white text-blue-900! shadow-sm"
+                    : "text-white! hover:bg-white/10",
                 ].join(" ")}
               >
                 {menu.label}

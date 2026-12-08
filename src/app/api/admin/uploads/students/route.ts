@@ -209,12 +209,14 @@ export async function POST(request: NextRequest) {
       return jsonError("업로드할 학생 데이터가 없습니다.", 400);
     }
 
+    const normalizedRows = rawDataRows.map((row, index) =>
+      normalizeStudentRow(row, headerMap, dataStartIndex + index + 1)
+    );
+
     const schoolCodes = Array.from(
       new Set(
-        rawDataRows
-          .map((row, index) =>
-            normalizeStudentRow(row, headerMap, dataStartIndex + index + 1).schoolCode
-          )
+        normalizedRows
+          .map((row) => row.schoolCode)
           .filter((value): value is string => Boolean(value))
       )
     );
@@ -232,40 +234,70 @@ export async function POST(request: NextRequest) {
       : [];
 
     const schoolByCode = new Map(schools.map((school) => [school.schoolCode, school]));
+
+    const preparedRows = normalizedRows.map((row, index) => {
+      const rowNumber = dataStartIndex + index + 1;
+      let schoolId: string | null = null;
+
+      if (row.schoolCode) {
+        const school = schoolByCode.get(row.schoolCode);
+        if (!school) {
+          throw new Error(
+            `${rowNumber}행 schoolCode(${row.schoolCode})에 해당하는 학교를 찾을 수 없습니다.`
+          );
+        }
+        schoolId = school.id;
+      }
+
+      return {
+        ...row,
+        rowNumber,
+        schoolId,
+      };
+    });
+
+    const uploadEmails = Array.from(new Set(preparedRows.map((row) => row.email)));
+    const conflictingUsers = uploadEmails.length
+      ? await prisma.user.findMany({
+          where: {
+            email: { in: uploadEmails },
+            NOT: {
+              role: UserRole.STUDENT,
+            },
+          },
+          select: {
+            email: true,
+          },
+          orderBy: {
+            email: "asc",
+          },
+        })
+      : [];
+
+    if (conflictingUsers.length > 0) {
+      return jsonError(
+        `학생 계정이 아닌 기존 계정과 충돌하는 이메일이 있습니다: ${conflictingUsers[0]?.email}`,
+        400
+      );
+    }
+
     let inserted = 0;
     let updated = 0;
-    let skipped = 0;
-    let failed = 0;
-    let linkedSchoolCount = 0;
+    const skipped = 0;
+    const failed = 0;
+    const linkedSchoolCount = preparedRows.filter((row) => row.schoolId).length;
 
-    for (let index = 0; index < rawDataRows.length; index += 1) {
-      const row = rawDataRows[index];
-      const rowNumber = dataStartIndex + index + 1;
+    await prisma.$transaction(async (tx) => {
+      await tx.user.deleteMany({
+        where: {
+          role: UserRole.STUDENT,
+        },
+      });
 
-      try {
-        const normalized = normalizeStudentRow(row, headerMap, rowNumber);
-
-        if (!normalized.email || !normalized.password || !normalized.name) {
-          skipped += 1;
-          continue;
-        }
-
-        let schoolId: string | null = null;
-
-        if (normalized.schoolCode) {
-          const school = schoolByCode.get(normalized.schoolCode);
-          if (!school) {
-            throw new Error(
-              `${rowNumber}행 schoolCode(${normalized.schoolCode})에 해당하는 학교를 찾을 수 없습니다.`
-            );
-          }
-          schoolId = school.id;
-          linkedSchoolCount += 1;
-        }
-
-        const existingUser = await prisma.user.findUnique({
+      for (const row of preparedRows) {
+        const existingUser = await tx.user.findUnique({
           where: {
-            email: normalized.email,
+            email: row.email,
           },
           select: {
             id: true,
@@ -273,22 +305,22 @@ export async function POST(request: NextRequest) {
           },
         });
 
-        const passwordHash = await bcrypt.hash(normalized.password, 10);
+        const passwordHash = await bcrypt.hash(row.password, 10);
 
         if (!existingUser) {
-          await prisma.user.create({
+          await tx.user.create({
             data: {
-              email: normalized.email,
+              email: row.email,
               passwordHash,
-              name: normalized.name,
-              phone: normalized.phone,
+              name: row.name,
+              phone: row.phone,
               role: UserRole.STUDENT,
-              schoolId,
-              gradeLevel: normalized.gradeLevel,
-              termsConsent: normalized.termsConsent,
-              privacyConsent: normalized.privacyConsent,
-              marketingConsent: normalized.marketingConsent,
-              isActive: normalized.isActive,
+              schoolId: row.schoolId,
+              gradeLevel: row.gradeLevel,
+              termsConsent: row.termsConsent,
+              privacyConsent: row.privacyConsent,
+              marketingConsent: row.marketingConsent,
+              isActive: row.isActive,
             },
           });
           inserted += 1;
@@ -297,38 +329,35 @@ export async function POST(request: NextRequest) {
 
         if (existingUser.role !== UserRole.STUDENT) {
           throw new Error(
-            `${rowNumber}행 email(${normalized.email})은 학생 계정이 아닌 기존 계정과 충돌합니다.`
+            `${row.rowNumber}행 email(${row.email})은 학생 계정이 아닌 기존 계정과 충돌합니다.`
           );
         }
 
-        await prisma.user.update({
+        await tx.user.update({
           where: {
             id: existingUser.id,
           },
           data: {
             passwordHash,
-            name: normalized.name,
-            phone: normalized.phone,
-            schoolId,
-            gradeLevel: normalized.gradeLevel,
-            termsConsent: normalized.termsConsent,
-            privacyConsent: normalized.privacyConsent,
-            marketingConsent: normalized.marketingConsent,
-            isActive: normalized.isActive,
+            name: row.name,
+            phone: row.phone,
+            schoolId: row.schoolId,
+            gradeLevel: row.gradeLevel,
+            termsConsent: row.termsConsent,
+            privacyConsent: row.privacyConsent,
+            marketingConsent: row.marketingConsent,
+            isActive: row.isActive,
           },
         });
 
         updated += 1;
-      } catch (error) {
-        failed += 1;
-        console.error(`[ADMIN students] row failed: ${rowNumber}`, error);
       }
-    }
+    });
 
     return NextResponse.json(
       {
         success: true,
-        message: "학생 DB 업로드가 완료되었습니다.",
+        message: "기존 학생 DB 내용을 삭제하고 업로드한 파일 내용으로 교체했습니다.",
         data: {
           sourceFileName: file.name,
           totalRows: rawDataRows.length,

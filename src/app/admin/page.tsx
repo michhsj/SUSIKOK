@@ -1,3 +1,5 @@
+//src\app\admin\page.tsx
+//src/app/admin/page.tsx
 import Link from "next/link";
 import { unstable_noStore as noStore } from "next/cache";
 import type { ReactNode } from "react";
@@ -173,22 +175,31 @@ function StatCardView({ item }: { item: StatCard }) {
       className={`rounded-[22px] border p-5 shadow-[0_8px_24px_rgba(15,23,42,0.06)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_14px_32px_rgba(15,23,42,0.08)] ${tone.card}`}
     >
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0 flex-1">
           <div className={`text-sm font-medium ${tone.title}`}>{item.title}</div>
-          <div className={`mt-3 text-4xl font-bold tracking-tight ${tone.value}`}>
+          <div
+            className={`mt-3 whitespace-nowrap break-keep text-[clamp(2rem,4vw,2.5rem)] font-bold leading-none tracking-tight ${tone.value}`}
+          >
             {item.value}
           </div>
         </div>
+
         <span
-          className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold ${tone.badge}`}
+          className={`inline-flex w-fit shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ${tone.badge}`}
         >
           <span className={`h-2 w-2 rounded-full ${tone.dot}`} />
           {item.change}
         </span>
       </div>
-      <p className="mt-4 text-sm leading-6 text-slate-700">{item.description}</p>
+
+      <p className="mt-4 break-keep text-sm leading-6 text-slate-700">
+        {item.description}
+      </p>
+
       {item.note ? (
-        <p className={`mt-2 text-xs leading-5 ${tone.note}`}>{item.note}</p>
+        <p className={`mt-2 break-keep text-xs leading-5 ${tone.note}`}>
+          {item.note}
+        </p>
       ) : null}
     </div>
   );
@@ -491,20 +502,18 @@ async function getDashboardData() {
     {
       title: "규칙 미설정",
       value: "집계불가",
-      change: "스키마 보강 필요",
+      change: "스키마 필요",
       tone: "amber",
-      description:
-        "계산 불가 전형 수를 보여주려면 대학 환산 규칙 테이블이 필요합니다.",
-      note: "현재 schema.prisma에는 전형별 환산 규칙 모델이 없습니다.",
+      description: "대학 환산 규칙 테이블이 없어 집계할 수 없습니다.",
+      note: "schema.prisma에 전형별 환산 규칙 모델이 없습니다.",
     },
     {
       title: "계산 실패",
       value: "집계불가",
-      change: "로그 테이블 필요",
+      change: "로그 필요",
       tone: "pink",
-      description:
-        "최근 업로드 처리 실패 건수를 보여주려면 업로드 실패 로그가 필요합니다.",
-      note: "현재 schema.prisma에는 업로드 실패/처리 결과 로그 모델이 없습니다.",
+      description: "업로드 실패 로그가 없어 집계할 수 없습니다.",
+      note: "schema.prisma에 실패/처리 결과 로그 모델이 없습니다.",
     },
   ];
 
@@ -571,10 +580,10 @@ export default async function AdminDashboardPage() {
   const { stats, checks, recentActivities, hero } = await getDashboardData();
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(148,163,184,0.10),_transparent_35%),linear-gradient(to_bottom,_#f8fafc,_#eef2f7)]">
+    <main className="min-h-screen bg-[radial-gradient(circle_at_top,rgba(148,163,184,0.10),transparent_35%),linear-gradient(to_bottom,#f8fafc,#eef2f7)]">
       <div className="mx-auto max-w-7xl px-6 py-8 lg:px-8 lg:py-10">
         <section className="relative overflow-hidden rounded-[30px] border border-blue-200 bg-white/90 p-8 shadow-[0_20px_60px_rgba(15,23,42,0.08)] backdrop-blur">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,_rgba(59,130,246,0.10),_transparent_28%),radial-gradient(circle_at_bottom_left,_rgba(16,185,129,0.08),_transparent_30%)]" />
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(59,130,246,0.10),transparent_28%),radial-gradient(circle_at_bottom_left,rgba(16,185,129,0.08),transparent_30%)]" />
           <div className="relative flex flex-col gap-8 xl:flex-row xl:items-end xl:justify-between">
             <div className="max-w-3xl">
               <div className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-800">
@@ -591,8 +600,15 @@ export default async function AdminDashboardPage() {
             </div>
 
             <div className="flex w-full flex-col gap-4 xl:max-w-xl">
-              <div className="flex justify-end">
-                <form action={logoutAction}>
+              <div className="flex flex-wrap items-center justify-end gap-3">
+                <a
+                  href="http://localhost:3000/platform-admin"
+                  className="inline-flex min-h-11 items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-center text-sm font-bold text-blue-700 shadow-sm transition hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+                >
+                  유니콕 통합관리자 페이지로 이동
+                </a>
+
+                <form action={logoutAction} className="shrink-0">
                   <button
                     type="submit"
                     className="inline-flex h-11 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 px-4 text-sm font-bold text-rose-700 shadow-sm transition hover:bg-rose-100"

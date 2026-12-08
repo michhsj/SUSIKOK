@@ -53,17 +53,6 @@ async function getAuthorizedUser() {
   return user;
 }
 
-function shuffleArray<T>(items: T[]) {
-  const array = [...items];
-
-  for (let i = array.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [array[i], array[j]] = [array[j], array[i]];
-  }
-
-  return array;
-}
-
 async function getCompletedResultSummary(submissionId: string) {
   const answers = await db.hakjongFitAnswer.findMany({
     where: {
@@ -233,7 +222,7 @@ export async function POST() {
     }
 
     const version = versions[0];
-    const shuffledQuestions = shuffleArray(activeQuestions);
+    const orderedQuestions = activeQuestions;
 
     // 4) 새 검사 생성
     const submission = await db.$transaction(async (tx) => {
@@ -256,7 +245,7 @@ export async function POST() {
       });
 
       await tx.hakjongFitSubmissionQuestion.createMany({
-        data: shuffledQuestions.map((question, index) => ({
+        data: orderedQuestions.map((question, index) => ({
           submissionId: createdSubmission.id,
           questionId: question.id,
           displayOrder: index + 1,

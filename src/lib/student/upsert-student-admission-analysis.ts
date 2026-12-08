@@ -267,6 +267,59 @@ function isRulePayloadObject(
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function matchesRuleAdmissionContext(
+  candidateAdmissionType: string | null | undefined,
+  candidateAdmissionName: string | null | undefined,
+  targetAdmissionType: string | null | undefined,
+  targetAdmissionName: string | null | undefined,
+): boolean {
+  const candidateAdmissionTypeText = normalizeCompareText(candidateAdmissionType);
+  const targetAdmissionTypeText = normalizeCompareText(targetAdmissionType);
+
+  if (!candidateAdmissionTypeText) {
+    return true;
+  }
+
+  if (candidateAdmissionTypeText === targetAdmissionTypeText) {
+    return true;
+  }
+
+  const candidateIsComprehensive = isComprehensiveAdmission(
+    candidateAdmissionType,
+    candidateAdmissionName,
+  );
+  const targetIsComprehensive = isComprehensiveAdmission(
+    targetAdmissionType,
+    targetAdmissionName,
+  );
+
+  if (candidateIsComprehensive && targetIsComprehensive) {
+    const candidateAdmissionNameText = normalizeCompareText(candidateAdmissionName);
+    const targetAdmissionNameText = normalizeCompareText(targetAdmissionName);
+
+    if (!candidateAdmissionNameText) {
+      return true;
+    }
+
+    return candidateAdmissionNameText === targetAdmissionNameText;
+  }
+
+  const candidateIsSchoolRecord = isSchoolRecordAdmission(
+    candidateAdmissionType,
+    candidateAdmissionName,
+  );
+  const targetIsSchoolRecord = isSchoolRecordAdmission(
+    targetAdmissionType,
+    targetAdmissionName,
+  );
+
+  if (candidateIsSchoolRecord && targetIsSchoolRecord) {
+    return true;
+  }
+
+  return false;
+}
+
 function matchesRuleToTarget(rule: RuleCandidate, target: RuleTargetScope): boolean {
   if (normalizeCompareText(rule.region) !== normalizeCompareText(target.region)) {
     return false;
@@ -280,8 +333,12 @@ function matchesRuleToTarget(rule: RuleCandidate, target: RuleTargetScope): bool
   }
 
   if (
-    normalizeCompareText(rule.admissionType) !==
-    normalizeCompareText(target.admissionType)
+    !matchesRuleAdmissionContext(
+      rule.admissionType,
+      rule.admissionName,
+      target.admissionType,
+      target.admissionName,
+    )
   ) {
     return false;
   }
@@ -297,7 +354,7 @@ function matchesRuleToTarget(rule: RuleCandidate, target: RuleTargetScope): bool
     const ruleValue = normalizeCompareText(rule[key]);
     const targetValue = normalizeCompareText(target[key]);
 
-    if (ruleValue && ruleValue !== targetValue) {
+    if (ruleValue && targetValue && ruleValue !== targetValue) {
       return false;
     }
   }
@@ -337,6 +394,30 @@ function isComprehensiveAdmission(
   );
 
   return merged.includes("종합") || merged.includes("학종");
+}
+
+function isSchoolRecordAdmission(
+  admissionType: string | null | undefined,
+  admissionName: string | null | undefined,
+): boolean {
+  const merged = `${toStringValue(admissionType)} ${toStringValue(admissionName)}`.replace(
+    /\s+/g,
+    "",
+  );
+
+  return merged.includes("교과");
+}
+
+function isEssayAdmission(
+  admissionType: string | null | undefined,
+  admissionName: string | null | undefined,
+): boolean {
+  const merged = `${toStringValue(admissionType)} ${toStringValue(admissionName)}`.replace(
+    /\s+/g,
+    "",
+  );
+
+  return merged.includes("논술");
 }
 
 function matchesComprehensiveAdmissionContext(
@@ -1147,7 +1228,7 @@ export async function upsertStudentAdmissionAnalysisForUser(
             calculationMemo = "NO_MATCHED_COMPREHENSIVE_RATIO";
           }
         }
-      } else {
+      } else if (isSchoolRecordAdmission(row.admissionType, row.admissionName)) {
         if (!lockedSubmission || lockedSubmission.grades.length === 0) {
           summary.noLockedRecordCount += 1;
           calculationMemo = "NO_LOCKED_STUDENT_RECORD";
@@ -1192,6 +1273,10 @@ export async function upsertStudentAdmissionAnalysisForUser(
             }
           }
         }
+      } else if (isEssayAdmission(row.admissionType, row.admissionName)) {
+        calculationMemo = "NOT_SUPPORTED_FOR_ESSAY_ADMISSION";
+      } else {
+        calculationMemo = "NOT_SUPPORTED_FOR_THIS_ADMISSION_TYPE";
       }
     } catch (error) {
       summary.errorCount += 1;
