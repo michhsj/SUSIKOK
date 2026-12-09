@@ -1806,7 +1806,12 @@ export default function DashboardPage() {
             </div>
 
             <a
-              href="http://localhost:3000/student-admin"
+              href={
+              process.env.NODE_ENV === 'development'
+              ? 'http://localhost:3000/student-admin'
+               : 'https://www.unikok.com/student-admin'
+                    }
+
               className="inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2.5 self-start rounded-2xl border-2 border-white/80 bg-white px-5 py-3 text-center text-sm font-extrabold leading-6 text-blue-950! shadow-[0_10px_28px_rgba(0,0,0,0.18)] transition duration-200 hover:-translate-y-0.5 hover:bg-blue-50 hover:shadow-[0_14px_32px_rgba(0,0,0,0.22)] focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white motion-reduce:transform-none motion-reduce:transition-none sm:w-auto lg:ml-auto lg:self-center"
             >
               <svg
