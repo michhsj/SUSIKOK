@@ -1,6 +1,6 @@
 /* src/app/globals.css */
 
-@import "tailwindcss";
+@import 'tailwindcss';
 
 /* ---------------------------------
    Root Design Tokens
@@ -359,3 +359,14 @@ button:disabled {
     letter-spacing: -0.03em;
   }
 }
+
+/* [susikok] DESKTOP_UI_SCALE_80_START */
+@supports (zoom: 0.8) {
+  @media screen and (min-width: 1201px) and (hover: hover) and (pointer: fine) {
+    body {
+      zoom: 0.8;
+      min-height: calc(100vh / 0.8);
+    }
+  }
+}
+/* [susikok] DESKTOP_UI_SCALE_80_END */
