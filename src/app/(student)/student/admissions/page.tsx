@@ -210,10 +210,10 @@ type Filters = {
 
 const SUPPORT_FILTERS = [
   {
-    value: "안정",
-    label: "안정",
-    activeClass: "border-emerald-600 bg-emerald-600 text-white",
-    idleClass: "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100",
+    value: "도전",
+    label: "도전",
+    activeClass: "border-rose-600 bg-rose-600 text-white",
+    idleClass: "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100",
   },
   {
     value: "적정",
@@ -222,10 +222,10 @@ const SUPPORT_FILTERS = [
     idleClass: "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100",
   },
   {
-    value: "도전",
-    label: "도전",
-    activeClass: "border-rose-600 bg-rose-600 text-white",
-    idleClass: "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100",
+    value: "안정",
+    label: "안정",
+    activeClass: "border-emerald-600 bg-emerald-600 text-white",
+    idleClass: "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100",
   },
 ] as const;
 
@@ -2388,8 +2388,94 @@ export default function AdmissionsPageClient({
             />
           </section>
 
-          <section className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[0.85fr_1.2fr_0.6fr_0.85fr_250px_100px_118px] xl:items-end">
+          <section className="min-w-0 rounded-3xl border border-violet-100 bg-linear-to-b from-white to-violet-50/40 p-3 shadow-sm sm:p-4">
+            <style>{`
+              .susikok-admissions-filter-row {
+                display: grid;
+                width: 100%;
+                min-width: 0;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                grid-template-areas:
+                  "region university"
+                  "type name"
+                  "search search"
+                  "support support"
+                  "reset reset";
+                align-items: end;
+                gap: 8px;
+              }
+              .susikok-admissions-filter-row > * { min-width: 0; }
+              .susikok-admissions-field-region { grid-area: region; }
+              .susikok-admissions-field-university { grid-area: university; }
+              .susikok-admissions-field-type { grid-area: type; }
+              .susikok-admissions-field-name { grid-area: name; }
+              .susikok-admissions-search { grid-area: search; }
+              .susikok-admissions-reset { grid-area: reset; }
+              .susikok-admissions-support {
+                grid-area: support;
+                display: grid;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: 5px;
+                min-width: 0;
+              }
+              .susikok-admissions-filter-row .susikok-admissions-field label {
+                display: block;
+                min-width: 0;
+              }
+              .susikok-admissions-filter-row .susikok-admissions-field label > div {
+                font-size: 11px;
+                line-height: 16px;
+                margin-bottom: 6px;
+              }
+              .susikok-admissions-filter-row select {
+                box-sizing: border-box;
+                display: block;
+                width: 100%;
+                min-width: 0;
+                max-width: 100%;
+                height: 38px;
+                border-radius: 12px;
+                border-color: #e9e1f5;
+                padding-left: 10px;
+                padding-right: 20px;
+                font-size: 12px;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+              }
+              .susikok-admissions-filter-row button,
+              .susikok-admissions-support a {
+                box-sizing: border-box;
+                width: 100%;
+                min-width: 0;
+                max-width: 100%;
+                height: 38px;
+              }
+              .susikok-admissions-search svg,
+              .susikok-admissions-reset svg {
+                flex-shrink: 0;
+                width: 14px;
+                height: 14px;
+              }
+              @media (min-width: 600px) and (max-width: 899px) {
+                .susikok-admissions-filter-row {
+                  grid-template-columns: repeat(4, minmax(0, 1fr));
+                  grid-template-areas:
+                    "region university type name"
+                    "search support support reset";
+                }
+              }
+              @media (min-width: 900px) {
+                .susikok-admissions-filter-row {
+                  grid-template-columns:
+                    minmax(0, 0.8fr) minmax(0, 1.25fr)
+                    minmax(0, 0.9fr) minmax(0, 1.35fr)
+                    76px 186px 82px;
+                  grid-template-areas: "region university type name search support reset";
+                }
+              }
+            `}</style>
+            <div className="susikok-admissions-filter-row">
+              <div className="susikok-admissions-field susikok-admissions-field-region">
               <FilterSelect
                 label="지역"
                 required
@@ -2397,6 +2483,8 @@ export default function AdmissionsPageClient({
                 options={regionOptions}
                 onChange={(value) => updateFilter("region", value)}
               />
+              </div>
+              <div className="susikok-admissions-field susikok-admissions-field-university">
               <FilterSelect
                 label="대학명"
                 required
@@ -2404,6 +2492,8 @@ export default function AdmissionsPageClient({
                 options={universityOptions}
                 onChange={(value) => updateFilter("universityName", value)}
               />
+              </div>
+              <div className="susikok-admissions-field susikok-admissions-field-type">
               <FilterSelect
                 label="전형유형"
                 required
@@ -2411,6 +2501,8 @@ export default function AdmissionsPageClient({
                 options={admissionTypeOptions}
                 onChange={(value) => updateFilter("admissionType", value)}
               />
+              </div>
+              <div className="susikok-admissions-field susikok-admissions-field-name">
               <FilterSelect
                 label="전형명"
                 required
@@ -2418,8 +2510,24 @@ export default function AdmissionsPageClient({
                 options={admissionNameOptions}
                 onChange={(value) => updateFilter("admissionName", value)}
               />
+              </div>
 
-              <div className="flex items-end gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleSearch()}
+                disabled={!canSearch || loadingSearch || loadingOptions}
+                className={cn(
+                  "susikok-admissions-search flex h-10 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 text-[12px] font-bold shadow-sm transition",
+                  !canSearch || loadingSearch || loadingOptions
+                    ? "cursor-not-allowed bg-slate-200 text-slate-500"
+                    : "bg-violet-600 text-white hover:bg-violet-700",
+                )}
+              >
+                <IconSearch />
+                {loadingSearch ? "검색중" : "검색"}
+              </button>
+
+              <div className="susikok-admissions-support">
                 {SUPPORT_FILTERS.map((filter) => {
                   const active = supportFilter === filter.value;
 
@@ -2429,7 +2537,7 @@ export default function AdmissionsPageClient({
                         key={filter.label}
                         href={PREMIUM_CHECKOUT_HREF}
                         title="나의 입시 전략에서 결제할 수 있습니다."
-                        className="flex h-10 flex-1 items-center justify-center rounded-md border border-slate-700 bg-slate-700 text-[13px] font-bold text-white! shadow-sm transition hover:border-blue-600 hover:bg-blue-600"
+                        className="flex h-10 min-w-0 items-center justify-center whitespace-nowrap rounded-xl border border-slate-700 bg-slate-700 px-2 text-[12px] font-bold text-white! shadow-sm transition hover:border-blue-600 hover:bg-blue-600"
                       >
                         유료
                       </Link>
@@ -2443,7 +2551,7 @@ export default function AdmissionsPageClient({
                       onClick={() => setSupportFilter(active ? "" : filter.value)}
                       aria-pressed={active}
                       className={cn(
-                        "h-10 flex-1 rounded-md border text-[13px] font-bold transition",
+                        "h-10 min-w-0 whitespace-nowrap rounded-xl border px-2 text-[12px] font-bold transition",
                         active ? filter.activeClass : filter.idleClass,
                       )}
                     >
@@ -2455,23 +2563,8 @@ export default function AdmissionsPageClient({
 
               <button
                 type="button"
-                onClick={() => void handleSearch()}
-                disabled={!canSearch || loadingSearch || loadingOptions}
-                className={cn(
-                  "flex h-10 items-center justify-center gap-2 rounded-md px-4 text-sm font-bold shadow-sm transition",
-                  !canSearch || loadingSearch || loadingOptions
-                    ? "cursor-not-allowed bg-slate-200 text-slate-500"
-                    : "bg-[#1652d8] text-white hover:bg-[#1448bc]",
-                )}
-              >
-                <IconSearch />
-                {loadingSearch ? "검색중" : "검색"}
-              </button>
-
-              <button
-                type="button"
                 onClick={handleReset}
-                className="flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 text-sm font-bold text-slate-700 shadow-sm transition hover:bg-slate-50"
+                className="susikok-admissions-reset flex h-10 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-violet-100 bg-white px-2 text-[12px] font-bold text-slate-700 shadow-sm transition hover:bg-slate-50"
               >
                 <span className="shrink-0">
                   <IconReset />

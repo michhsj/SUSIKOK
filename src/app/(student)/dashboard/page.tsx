@@ -1836,7 +1836,7 @@ export default function DashboardPage() {
 
         <div className="p-6 lg:p-8">
           <div className="rounded-3xl border-2 border-blue-900 bg-[linear-gradient(180deg,#eff6ff_0%,#dbeafe_100%)] p-6">
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4 *:min-w-0 *:wrap-break-word">
               <div className="rounded-[18px] border border-blue-200 bg-white/80 px-4 py-4 shadow-sm">
                 <p className="text-[12px] font-bold text-slate-500">학생 이름</p>
                 <p className="mt-2 text-[18px] font-extrabold tracking-tight text-slate-950">
@@ -1885,7 +1885,7 @@ export default function DashboardPage() {
           </span>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4 *:min-w-0 *:wrap-break-word">
           <SummaryMetricCard
             icon={<ClipboardIcon />}
             iconClassName="bg-blue-50 text-blue-600"
@@ -1969,7 +1969,7 @@ export default function DashboardPage() {
             </p>
           </div>
         ) : (
-          <div className="grid gap-4 xl:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 *:min-w-0">
             <SchoolRecordTrendChart data={schoolRecordTrendData} />
             <SchoolRecordSubjectAverageChart data={schoolRecordSubjectAverageData} />
           </div>
@@ -2015,7 +2015,7 @@ export default function DashboardPage() {
           </div>
         ) : (
           <>
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4 *:min-w-0 *:wrap-break-word">
               <SummaryMetricCard
                 icon={<ClipboardIcon />}
                 iconClassName="bg-blue-50 text-blue-600"
@@ -2051,7 +2051,7 @@ export default function DashboardPage() {
               />
             </div>
 
-            <div className="grid gap-4 xl:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 *:min-w-0">
               <RecentTrendChart data={trendSummaryData} />
               <SubjectComparisonChart
                 latestLabel={latestExamShortLabel}

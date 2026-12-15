@@ -222,13 +222,13 @@ export default function StrategyRecordTable() {
         </div>
       </div>
 
-      <div className="strategy-print-2col mt-3 grid gap-3 xl:grid-cols-2">
+        <div className="strategy-print-2col mt-3 grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
         {ACADEMIC_TERMS.map((term) => {
           const rows = grouped[term] ?? [];
           const isLocked = lockedTerms.includes(term);
 
           return (
-            <div key={term} className="rounded-xl border border-slate-200 bg-white">
+            <div key={term} className="min-w-0 rounded-xl border border-slate-200 bg-white">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-2.5 py-2">
                 <div className="flex items-center gap-1.5">
                   <span className="inline-flex rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-extrabold text-blue-700">
@@ -255,8 +255,14 @@ export default function StrategyRecordTable() {
                   저장된 성적이 없습니다.
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full table-fixed border-collapse text-[10px]">
+                <div className="min-w-0">
+  <table
+    className="w-full table-fixed border-collapse text-[10px]"
+    style={{
+      whiteSpace: "normal",
+      overflowWrap: "anywhere",
+    }}
+  >
                     <colgroup>
                       <col style={{ width: "4%" }} />
                       <col style={{ width: "9%" }} />

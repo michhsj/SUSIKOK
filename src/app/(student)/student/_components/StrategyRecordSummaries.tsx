@@ -1453,7 +1453,7 @@ export function SchoolRecordSummarySection() {
           </span>
         </div>
 
-        <div className="strategy-print-4col grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <div className="strategy-print-4col grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4 *:min-w-0 *:wrap-break-word">
           <SummaryMetricCard
             icon={<ClipboardIcon />}
             iconClassName="bg-blue-50 text-blue-600"
@@ -1537,7 +1537,7 @@ export function SchoolRecordSummarySection() {
             </p>
           </div>
         ) : (
-          <div className="strategy-print-2col grid gap-4 xl:grid-cols-2">
+          <div className="strategy-print-2col grid grid-cols-1 gap-4 md:grid-cols-2 *:min-w-0">
             <SchoolRecordTrendChart data={schoolRecordTrendData} />
             <SchoolRecordSubjectAverageChart data={schoolRecordSubjectAverageData} />
           </div>
@@ -1689,7 +1689,7 @@ export function MockExamSummarySection() {
           </div>
         ) : (
           <>
-            <div className="strategy-print-4col grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <div className="strategy-print-4col grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4 *:min-w-0 *:wrap-break-word">
               <SummaryMetricCard
                 icon={<ClipboardIcon />}
                 iconClassName="bg-blue-50 text-blue-600"
@@ -1725,7 +1725,7 @@ export function MockExamSummarySection() {
               />
             </div>
 
-            <div className="strategy-print-2col grid gap-4 xl:grid-cols-2">
+            <div className="strategy-print-2col grid grid-cols-1 gap-4 md:grid-cols-2 *:min-w-0">
               <RecentTrendChart data={trendSummaryData} />
               <SubjectComparisonChart
                 latestLabel={latestExamShortLabel}

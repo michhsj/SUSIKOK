@@ -1,4 +1,5 @@
 //src\app\admin\page.tsx
+//src\app\admin\page.tsx
 //src/app/admin/page.tsx
 import Link from "next/link";
 import { unstable_noStore as noStore } from "next/cache";
@@ -172,32 +173,33 @@ function StatCardView({ item }: { item: StatCard }) {
 
   return (
     <div
-      className={`rounded-[22px] border p-5 shadow-[0_8px_24px_rgba(15,23,42,0.06)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_14px_32px_rgba(15,23,42,0.08)] ${tone.card}`}
+      className={`h-full min-w-0 rounded-[22px] border p-4 shadow-[0_8px_24px_rgba(15,23,42,0.06)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_14px_32px_rgba(15,23,42,0.08)] lg:p-5 ${tone.card}`}
+      style={{ overflowWrap: "anywhere" }}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <div className={`text-sm font-medium ${tone.title}`}>{item.title}</div>
-          <div
-            className={`mt-3 whitespace-nowrap break-keep text-[clamp(2rem,4vw,2.5rem)] font-bold leading-none tracking-tight ${tone.value}`}
-          >
-            {item.value}
-          </div>
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+        <div className={`min-w-0 text-sm font-medium ${tone.title}`}>
+          {item.title}
         </div>
-
         <span
-          className={`inline-flex w-fit shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ${tone.badge}`}
+          className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-semibold ${tone.badge}`}
         >
-          <span className={`h-2 w-2 rounded-full ${tone.dot}`} />
-          {item.change}
+          <span className={`h-2 w-2 shrink-0 rounded-full ${tone.dot}`} />
+          <span className="min-w-0">{item.change}</span>
         </span>
       </div>
 
-      <p className="mt-4 break-keep text-sm leading-6 text-slate-700">
+      <div
+        className={`mt-3 min-w-0 text-[clamp(1.5rem,2.5vw,2rem)] font-bold leading-tight tracking-tight ${tone.value}`}
+      >
+        {item.value}
+      </div>
+
+      <p className="mt-4 text-sm leading-6 text-slate-700">
         {item.description}
       </p>
 
       {item.note ? (
-        <p className={`mt-2 break-keep text-xs leading-5 ${tone.note}`}>
+        <p className={`mt-2 text-xs leading-5 ${tone.note}`}>
           {item.note}
         </p>
       ) : null}
@@ -642,7 +644,35 @@ export default async function AdminDashboardPage() {
           </div>
         </section>
 
-        <section className="mt-8 grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+        <section
+          className="susikok-admin-summary-grid mt-8"
+          aria-label="관리자 주요 현황"
+        >
+          <style>{`
+            .susikok-admin-summary-grid {
+              display: grid;
+              width: 100%;
+              min-width: 0;
+              grid-template-columns: minmax(0, 1fr);
+              gap: 16px;
+              align-items: stretch;
+            }
+            .susikok-admin-summary-grid > div {
+              min-width: 0;
+              max-width: 100%;
+              box-sizing: border-box;
+            }
+            @media (min-width: 480px) {
+              .susikok-admin-summary-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+              }
+            }
+            @media (min-width: 768px) {
+              .susikok-admin-summary-grid {
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+              }
+            }
+          `}</style>
           {stats.map((item) => (
             <StatCardView key={item.title} item={item} />
           ))}

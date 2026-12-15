@@ -373,7 +373,7 @@ function StatusBadge({
 }) {
   return (
     <span
-      className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${badgeToneClass(
+      className={`inline-flex max-w-full rounded-full border px-1 py-1 text-[10px] font-semibold lg:px-2 lg:text-xs ${badgeToneClass(
         tone
       )}`}
     >
@@ -701,10 +701,10 @@ export default async function AdminStudentsPage({
   const data = await getStudentsPageData(resolvedSearchParams);
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(148,163,184,0.10),_transparent_35%),linear-gradient(to_bottom,_#f8fafc,_#eef2f7)]">
+    <main className="min-h-screen bg-[radial-gradient(circle_at_top,rgba(148,163,184,0.10),transparent_35%),linear-gradient(to_bottom,#f8fafc,#eef2f7)]">
       <div className="mx-auto max-w-7xl px-6 py-8 lg:px-8 lg:py-10">
         <section className="relative overflow-hidden rounded-[30px] border border-blue-200 bg-white/90 p-8 shadow-[0_20px_60px_rgba(15,23,42,0.08)] backdrop-blur">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,_rgba(59,130,246,0.10),_transparent_28%),radial-gradient(circle_at_bottom_left,_rgba(16,185,129,0.08),_transparent_30%)]" />
+          <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(59,130,246,0.10),transparent_28%),radial-gradient(circle_at_bottom_left,rgba(16,185,129,0.08),transparent_30%)]" />
           <div className="relative flex flex-col gap-8 xl:flex-row xl:items-end xl:justify-between">
             <div className="max-w-3xl">
               <div className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-800">
@@ -744,7 +744,7 @@ export default async function AdminStudentsPage({
           </div>
         </section>
 
-        <section className="mt-8 grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+        <section className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 md:grid-cols-4 *:min-w-0">
           {data.summaryCards.map((item) => (
             <SummaryCardView key={item.title} item={item} />
           ))}
@@ -767,8 +767,8 @@ export default async function AdminStudentsPage({
             }
           />
 
-          <form className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-            <div className="xl:col-span-2">
+          <form className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4 *:min-w-0">
+            <div className="min-w-0">
               <label className="mb-2 block text-sm font-semibold text-slate-700">
                 이름 / 이메일 / 학교
               </label>
@@ -829,7 +829,7 @@ export default async function AdminStudentsPage({
               </select>
             </div>
 
-            <div className="md:col-span-2 xl:col-span-5 flex flex-wrap gap-3">
+            <div className="flex flex-wrap gap-3 sm:col-span-2 md:col-span-4">
               <button
                 type="submit"
                 className="inline-flex h-11 items-center justify-center rounded-xl border-2 border-blue-900 bg-white px-5 text-sm font-semibold text-blue-900 transition hover:bg-blue-50"
@@ -860,7 +860,9 @@ export default async function AdminStudentsPage({
             }
           />
 
-          <div className="hidden xl:grid grid-cols-[1.4fr_1.1fr_0.5fr_0.7fr_0.7fr_0.8fr_1.8fr_0.9fr_1fr_1fr] gap-3 px-4 pb-3 text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+          <div className="min-w-0 max-w-full pb-2 wrap-anywhere" role="region" aria-label="학생 목록" tabIndex={0}>
+            <div className="w-full min-w-0">
+          <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,0.45fr)_minmax(0,0.65fr)_minmax(0,0.7fr)_minmax(0,0.7fr)_minmax(0,1.85fr)_minmax(0,0.75fr)_minmax(0,0.85fr)_minmax(0,0.55fr)] items-center gap-1 lg:gap-2 *:min-w-0 px-2 pb-3 text-[10px] lg:text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
             <div>학생 정보</div>
             <div>학교</div>
             <div>학년</div>
@@ -882,11 +884,11 @@ export default async function AdminStudentsPage({
                 return (
                   <div
                     key={student.id}
-                    className={`rounded-[24px] border px-4 py-4 shadow-[0_8px_18px_rgba(15,23,42,0.04)] ${rowToneClass(
+                    className={`rounded-3xl border px-2 py-3 shadow-[0_8px_18px_rgba(15,23,42,0.04)] ${rowToneClass(
                       baseTone
                     )}`}
                   >
-                    <div className="grid gap-4 xl:grid-cols-[1.4fr_1.1fr_0.5fr_0.7fr_0.7fr_0.8fr_1.8fr_0.9fr_1fr_1fr] xl:items-center">
+                    <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,0.45fr)_minmax(0,0.65fr)_minmax(0,0.7fr)_minmax(0,0.7fr)_minmax(0,1.85fr)_minmax(0,0.75fr)_minmax(0,0.85fr)_minmax(0,0.55fr)] items-center gap-1 lg:gap-2 *:min-w-0">
                       <div className="min-w-0">
                         <div className="truncate text-sm font-semibold text-slate-900">
                           {student.name}
@@ -903,7 +905,7 @@ export default async function AdminStudentsPage({
                       </div>
 
                       <div className="min-w-0">
-                        <div className="xl:hidden mb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                        <div className="hidden">
                           학교
                         </div>
                         <div className="truncate text-sm text-slate-700">
@@ -912,14 +914,14 @@ export default async function AdminStudentsPage({
                       </div>
 
                       <div>
-                        <div className="xl:hidden mb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                        <div className="hidden">
                           학년
                         </div>
                         <div className="text-sm text-slate-700">{student.gradeLabel}</div>
                       </div>
 
                       <div>
-                        <div className="xl:hidden mb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                        <div className="hidden">
                           내신
                         </div>
                         <StatusBadge
@@ -929,7 +931,7 @@ export default async function AdminStudentsPage({
                       </div>
 
                       <div>
-                        <div className="xl:hidden mb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                        <div className="hidden">
                           모의고사
                         </div>
                         <StatusBadge
@@ -939,7 +941,7 @@ export default async function AdminStudentsPage({
                       </div>
 
                       <div>
-                        <div className="xl:hidden mb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                        <div className="hidden">
                           성적확정
                         </div>
                         <StatusBadge
@@ -949,16 +951,16 @@ export default async function AdminStudentsPage({
                       </div>
 
                       <div className="min-w-0">
-                        <div className="xl:hidden mb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                        <div className="hidden">
                           결제 여부
                         </div>
                         <form action={updateStudentPaymentStatus} className="space-y-2">
                           <input type="hidden" name="userId" value={student.id} />
-                          <div className="flex gap-2">
+                          <div className="flex min-w-0 items-center gap-1">
                             <select
                               name="paymentStatus"
                               defaultValue={student.paymentSelectValue}
-                              className="h-10 min-w-0 flex-1 rounded-xl border border-blue-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-blue-400"
+                              className="h-10 w-0 min-w-0 flex-1 rounded-xl border border-blue-200 bg-white px-1 text-xs text-slate-900 outline-none transition focus:border-blue-400"
                             >
                               <option value="UNPAID">미결제</option>
                               <option value="PAID">결제 완료</option>
@@ -966,7 +968,7 @@ export default async function AdminStudentsPage({
                             </select>
                             <button
                               type="submit"
-                              className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl border-2 border-blue-900 bg-white px-3 text-sm font-semibold text-blue-900 transition hover:bg-blue-50"
+                              className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl border-2 border-blue-900 bg-white px-1 text-xs font-semibold text-blue-900 transition hover:bg-blue-50"
                             >
                               저장
                             </button>
@@ -978,7 +980,7 @@ export default async function AdminStudentsPage({
                       </div>
 
                       <div>
-                        <div className="xl:hidden mb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                        <div className="hidden">
                           계산상태
                         </div>
                         <StatusBadge
@@ -991,7 +993,7 @@ export default async function AdminStudentsPage({
                       </div>
 
                       <div>
-                        <div className="xl:hidden mb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                        <div className="hidden">
                           최근 활동
                         </div>
                         <div className="text-sm text-slate-700">
@@ -1000,21 +1002,21 @@ export default async function AdminStudentsPage({
                       </div>
 
                       <div>
-                        <div className="xl:hidden mb-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                        <div className="hidden">
                           작업
                         </div>
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-col gap-2">
                           <Link
                             href={buildStudentDetailHref(student.id)}
                             prefetch={false}
-                            className="inline-flex h-10 items-center justify-center rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                            className="inline-flex h-9 w-full min-w-0 items-center justify-center whitespace-nowrap rounded-xl border border-slate-300 bg-white px-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                           >
                             상세
                           </Link>
                           <Link
                             href={buildStudentEditHref(student.id)}
                             prefetch={false}
-                            className="inline-flex h-10 items-center justify-center rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                            className="inline-flex h-9 w-full min-w-0 items-center justify-center whitespace-nowrap rounded-xl border border-slate-300 bg-white px-1 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                           >
                             수정
                           </Link>
@@ -1025,10 +1027,13 @@ export default async function AdminStudentsPage({
                 );
               })
             ) : (
-              <div className="rounded-[24px] border border-pink-200 bg-pink-50/70 p-8 text-center text-sm text-slate-600">
+              <div className="rounded-3xl border border-pink-200 bg-pink-50/70 p-8 text-center text-sm text-slate-600">
                 조건에 맞는 학생이 없습니다.
               </div>
             )}
+          </div>
+
+            </div>
           </div>
 
           <div className="mt-6 flex flex-wrap items-center justify-between gap-4">

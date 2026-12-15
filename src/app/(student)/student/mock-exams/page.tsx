@@ -1146,7 +1146,7 @@ export default function StudentMockExamsPage() {
           </div>
         </div>
 
-        <div className="mt-6 grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4 *:min-w-0 *:wrap-break-word">
           <SummaryCard
             icon="🗓"
             label="최근 시험"
@@ -1183,7 +1183,7 @@ export default function StudentMockExamsPage() {
             </p>
           </div>
         ) : (
-          <div className="mt-6 grid gap-4 xl:grid-cols-4">
+          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4 *:min-w-0 *:wrap-break-word">
             <TrendCard
               title="국어 성적 추이"
               data={koreanTrend}

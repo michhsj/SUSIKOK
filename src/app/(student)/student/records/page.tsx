@@ -176,7 +176,7 @@ export default function StudentRecordsPage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[32px] border border-slate-200 bg-white p-6 shadow-sm lg:p-8">
+      <section className="rounded-4xl border border-slate-200 bg-white p-6 shadow-sm lg:p-8">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <div className="inline-flex rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
@@ -194,7 +194,7 @@ export default function StudentRecordsPage() {
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           <Link
             href="/student/records/excel"
-            className="rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm transition hover:border-blue-300 hover:shadow-md"
+            className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-blue-300 hover:shadow-md"
           >
             <h2 className="text-lg font-extrabold text-slate-950">
               엑셀 업로드
@@ -206,7 +206,7 @@ export default function StudentRecordsPage() {
 
           <Link
             href="/student/records/manual"
-            className="rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm transition hover:border-blue-300 hover:shadow-md"
+            className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-blue-300 hover:shadow-md"
           >
             <h2 className="text-lg font-extrabold text-slate-950">
               직접 입력
@@ -259,7 +259,7 @@ export default function StudentRecordsPage() {
             </button>
           </div>
 
-          <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
             {attendanceFields.map((field) => (
               <label key={field.key} className="block">
                 <div className="mb-2 text-sm font-semibold text-slate-700">
