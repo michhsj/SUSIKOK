@@ -10,11 +10,14 @@ import {
   UserRole,
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import BulkStudentAccessPanel from "./BulkStudentAccessPanel";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 type SearchParams = {
+  sido?: string;
+  schoolId?: string;
   q?: string;
   grade?: string;
   payment?: string;
@@ -383,6 +386,8 @@ function StatusBadge({
 }
 
 async function getStudentsPageData(searchParams?: SearchParams) {
+  const sido = getSearchValue(searchParams?.sido);
+  const schoolId = getSearchValue(searchParams?.schoolId);
   const q = getSearchValue(searchParams?.q);
   const grade = getSearchValue(searchParams?.grade);
   const payment = getSearchValue(searchParams?.payment);
@@ -394,6 +399,8 @@ async function getStudentsPageData(searchParams?: SearchParams) {
 
   const where = {
     role: UserRole.STUDENT,
+    ...(schoolId ? { schoolId, isActive: true } : {}),
+    ...(sido ? { school: { sido, isActive: true } } : {}),
     ...(q
       ? {
           OR: [
@@ -633,6 +640,8 @@ async function getStudentsPageData(searchParams?: SearchParams) {
   ];
 
   return {
+    sido,
+    schoolId,
     q,
     grade,
     payment,
@@ -655,6 +664,8 @@ function buildStudentEditHref(studentId: string) {
 }
 
 function buildPageHref(input: {
+  sido: string;
+  schoolId: string;
   q: string;
   grade: string;
   payment: string;
@@ -663,6 +674,8 @@ function buildPageHref(input: {
 }) {
   const params = new URLSearchParams();
 
+  if (input.sido) params.set("sido", input.sido);
+  if (input.schoolId) params.set("schoolId", input.schoolId);
   if (input.q) params.set("q", input.q);
   if (input.grade) params.set("grade", input.grade);
   if (input.payment) params.set("payment", input.payment);
@@ -682,6 +695,8 @@ async function resolveAdminStudentsPageSearchParams(
   const resolved = await Promise.resolve(searchParams);
 
   return {
+    sido: typeof resolved?.sido === "string" ? resolved.sido.trim() : undefined,
+    schoolId: typeof resolved?.schoolId === "string" ? resolved.schoolId.trim() : undefined,
     q: typeof resolved?.q === "string" ? resolved.q.trim() : undefined,
     grade: typeof resolved?.grade === "string" ? resolved.grade.trim() : undefined,
     payment: typeof resolved?.payment === "string" ? resolved.payment.trim() : undefined,
@@ -768,6 +783,8 @@ export default async function AdminStudentsPage({
           />
 
           <form className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4 *:min-w-0">
+            <input type="hidden" name="sido" value={data.sido} />
+            <input type="hidden" name="schoolId" value={data.schoolId} />
             <div className="min-w-0">
               <label className="mb-2 block text-sm font-semibold text-slate-700">
                 이름 / 이메일 / 학교
@@ -846,13 +863,24 @@ export default async function AdminStudentsPage({
           </form>
         </section>
 
+        <BulkStudentAccessPanel
+          key={JSON.stringify([data.sido, data.schoolId, data.grade])}
+          initialSelection={{
+            sido: data.sido,
+            schoolId: data.schoolId,
+            grade: data.schoolId ? data.grade || "all" : "",
+          }}
+        />
+
         <section
           className={`mt-10 rounded-[30px] border p-6 shadow-sm ${panelToneClass("green")}`}
         >
           <SectionTitle
             eyebrow="Student List"
             title="학생 목록"
-            description="학생 1명당 1행으로 표시되며, 한 번에 20명씩 확인할 수 있습니다."
+            description={data.schoolId
+              ? "일괄 권한 설정에서 선택한 학교·학년의 활성 학생입니다. 한 번에 20명씩 표시합니다."
+              : "학생 1명당 1행으로 표시되며, 한 번에 20명씩 확인할 수 있습니다."}
             action={
               <div className="rounded-full border border-emerald-200 bg-white px-4 py-2 text-sm font-semibold text-emerald-700">
                 총 {formatNumber(data.totalFiltered)}명
@@ -1048,6 +1076,8 @@ export default async function AdminStudentsPage({
             <div className="flex items-center gap-2">
               <Link
                 href={buildPageHref({
+                  sido: data.sido,
+                  schoolId: data.schoolId,
                   q: data.q,
                   grade: data.grade,
                   payment: data.payment,
@@ -1064,6 +1094,8 @@ export default async function AdminStudentsPage({
               </Link>
               <Link
                 href={buildPageHref({
+                  sido: data.sido,
+                  schoolId: data.schoolId,
                   q: data.q,
                   grade: data.grade,
                   payment: data.payment,
